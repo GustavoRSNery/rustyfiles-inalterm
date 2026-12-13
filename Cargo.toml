@@ -11,7 +11,7 @@ members = [
 default-members = ["crates/inalterm"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -53,6 +53,9 @@ alacritty_terminal = "0.26"
 #   rf-glass = { path = "../rustyfiles/crates/rf-glass" }
 rf-glass = { git = "https://github.com/gelenmedya/rustyfiles", rev = "8a204b70a1d3a845d0e3fca29ae59ea169e86f4e" }
 
+# Installing and updating the standalone copy (inalterm-win-Setup.exe), the same version as rustyfiles.
+velopack = "=1.2.161"
+
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Globalization",
@@ -88,3 +91,6 @@ incremental = true
 # rustyfiles' fork of GPUI's Windows layer (window materials, transparent windows for HyperGlass, renderer); the same rev
 # as rustyfiles so inalterm looks and behaves like it.
 gpui-pre-windows = { git = "https://github.com/gelenmedya/gpui-pre-windows", rev = "e377495a0dcb285ee6e13bd3c77616805e3df6c0" }
+# rustyfiles' copy of Velopack: its update downloads trust the certificates Windows trusts (a proxy or a company network
+# that adds its own root), see vendor/velopack/VENDORED.md there.
+velopack = { git = "https://github.com/gelenmedya/rustyfiles", rev = "8a204b70a1d3a845d0e3fca29ae59ea169e86f4e" }

@@ -23,8 +23,8 @@
 </p>
 
 <p align="center">
-  <a href="#install"><img alt="Install from rustyfiles" src="https://img.shields.io/badge/Install_from_rustyfiles-25C2C8?style=for-the-badge&logo=windows11&logoColor=white"></a>
-  <a href="https://github.com/gelenmedya/inalterm/releases/latest"><img alt="Download the zip" src="https://img.shields.io/badge/Download_the_zip-232326?style=for-the-badge&logo=github&logoColor=white"></a>
+  <a href="https://github.com/gelenmedya/inalterm/releases/latest/download/inalterm-win-Setup.exe"><img alt="Download for Windows" src="https://img.shields.io/badge/Download_for_Windows-25C2C8?style=for-the-badge&logo=windows11&logoColor=white"></a>
+  <a href="#install"><img alt="Install from rustyfiles" src="https://img.shields.io/badge/Install_from_rustyfiles-232326?style=for-the-badge&logo=github&logoColor=white"></a>
 </p>
 
 > [!NOTE]
@@ -108,13 +108,20 @@ inalterm also runs on its own, without rustyfiles: it then uses its own settings
 
 ## Install
 
+**On its own.** Download and run
+[`inalterm-win-Setup.exe`](https://github.com/gelenmedya/inalterm/releases/latest/download/inalterm-win-Setup.exe)
+([`inalterm-win-arm64-Setup.exe`](https://github.com/gelenmedya/inalterm/releases/latest/download/inalterm-win-arm64-Setup.exe)
+on ARM). It installs inalterm for your user only, without asking for administrator rights, and adds it to the Start
+menu. New versions download in the background and are applied the next time you start inalterm. Remove it from
+**Settings › Apps** in Windows.
+
 **From rustyfiles.** Open **Settings › Add-ons**, find **inalterm** (marked experimental) and click Install. rustyfiles
 downloads the release for your processor and checks its SHA-256 against its own list. Right-click a folder, or the
 empty space in one, and choose **Open in inalterm**.
 
-**On its own.** Download `inalterm-<version>-x64.zip` (or `-arm64`) from the
+**Without installing.** Download `inalterm-<version>-x64.zip` (or `-arm64`) from the
 [latest release](https://github.com/gelenmedya/inalterm/releases/latest), unzip it anywhere and run `inalterm.exe`.
-Keep `conpty.dll` and `OpenConsole.exe` next to it: without them inalterm falls back to Windows' slower built-in
+This copy does not update itself. Keep `conpty.dll` and `OpenConsole.exe` next to it: without them inalterm falls back to Windows' slower built-in
 ConPTY.
 
 Settings are kept in `%APPDATA%\inalterm`.

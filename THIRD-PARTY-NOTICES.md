@@ -139,3 +139,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 inalterm is built on GPUI and gpui-component (Apache-2.0), alacritty_terminal (Apache-2.0), the windows crates (MIT
 or Apache-2.0) and other crates from crates.io under MIT, Apache-2.0 or similar licences; `Cargo.lock` lists them all.
 HyperGlass comes from rustyfiles (MIT).
+
+## Velopack (the installer and its updates)
+
+`inalterm-win-Setup.exe`, the `Update.exe` it installs and the `velopack` crate in `inalterm.exe` are Velopack
+(https://github.com/velopack/velopack), MIT licence, Copyright (c) Velopack Ltd. The crate is rustyfiles' copy of
+Velopack 1.2.161, which trusts the certificates Windows trusts for its downloads.

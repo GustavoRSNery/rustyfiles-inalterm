@@ -30,6 +30,7 @@ log.workspace = true
 env_logger.workspace = true
 futures.workspace = true
 raw-window-handle = "0.6"
+velopack.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true

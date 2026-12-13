@@ -12,6 +12,7 @@ mod palette;
 mod settings_page;
 mod shells;
 mod state;
+mod update;
 
 use std::sync::OnceLock;
 
@@ -48,6 +49,8 @@ impl AssetSource for Assets {
 }
 
 fn main() {
+    // Velopack's install hooks, and a downloaded update applied before anything opens (see update.rs)
+    update::startup();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let args = args::parse(std::env::args().skip(1));
     let theme_arg = args.theme.as_deref().map(ThemePref::from_setting);
@@ -94,6 +97,7 @@ fn main() {
 
         open_main_window(start, cx);
         cx.activate(true);
+        update::check_in_background();
     });
 }
 
