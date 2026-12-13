@@ -1,5 +1,8 @@
 //! The icon and version resource (`inalterm.rc`), on Windows. The .rc says 0.1.0 as a placeholder: the crate's version
 //! is written into a copy in OUT_DIR (with the icon next to it, so the relative path in the .rc still works).
+//!
+//! Also on Windows: Windows Terminal's ConPTY (`vendor/conpty/<arch>/conpty.dll` and `OpenConsole.exe`) is copied next
+//! to the built exe (`target/<profile>/`), where the terminal engine looks for it.
 
 fn main() {
     println!("cargo:rerun-if-changed=inalterm.rc");
@@ -22,4 +25,29 @@ fn main() {
     let copy = out.join("inalterm.rc");
     std::fs::write(&copy, text).expect("write inalterm.rc");
     embed_resource::compile(&copy, embed_resource::NONE).manifest_optional().expect("embed the resources");
+    copy_conpty(&dir, &out);
+}
+
+/// Copies the target architecture's conpty.dll and OpenConsole.exe to the profile folder, the parent of the `build`
+/// folder OUT_DIR is in (`target/<profile>/build/<crate>-<hash>/out`, or `build/<crate>/<hash>/out` in newer Cargo).
+fn copy_conpty(dir: &std::path::Path, out: &std::path::Path) {
+    let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
+        Ok("x86_64") => "x64",
+        Ok("aarch64") => "arm64",
+        _ => return,
+    };
+    let src = dir.join("vendor/conpty").join(arch);
+    let Some(profile_dir) = out.ancestors().find(|a| a.file_name().is_some_and(|n| n == "build")).and_then(|b| b.parent()) else {
+        return;
+    };
+    for name in ["conpty.dll", "OpenConsole.exe"] {
+        let from = src.join(name);
+        println!("cargo:rerun-if-changed={}", from.display());
+        let to = profile_dir.join(name);
+        let same = std::fs::read(&to).ok().is_some_and(|a| std::fs::read(&from).is_ok_and(|b| a == b));
+        // a running inalterm keeps these open: a copy that is already there is left alone
+        if !same && let Err(e) = std::fs::copy(&from, &to) {
+            println!("cargo:warning=could not copy {name} to {}: {e}", to.display());
+        }
+    }
 }

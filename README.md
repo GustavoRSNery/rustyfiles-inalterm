@@ -70,7 +70,9 @@ Mica first, then the glass once it has drawn. If it fails, the window falls back
 cargo build --release -p inalterm
 ```
 
-The exe is `target\release\inalterm.exe`. The workspace expects rustyfiles next to it (`..\rustyfiles`) for rf-glass.
+The exe is `target\release\inalterm.exe`, with Windows Terminal's ConPTY next to it (`conpty.dll` and
+`OpenConsole.exe`, copied by the build from `crates/inalterm/vendor/conpty`, see `VENDORED.md` there): ship all three
+together. Without the two files the terminal falls back to the slower inbox ConPTY. The workspace expects rustyfiles next to it (`..\rustyfiles`) for rf-glass.
 `INALTERM_CONFIG_DIR` points inalterm at another settings folder, so a test never touches the real one.
 
 Crates: `inal-ui` (look, motion, i18n, widgets), `inal-term` (engine and terminal view), `inal-panes` (split tree),

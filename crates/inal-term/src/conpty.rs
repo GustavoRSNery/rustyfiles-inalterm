@@ -3,7 +3,13 @@
 //!
 //! The API comes from `conpty.dll` next to the exe when it is there (Windows Terminal's ConPTY: it starts
 //! `OpenConsole.exe` from the same folder and passes VT through), else from kernel32 (the inbox ConPTY).
-//! `INALTERM_CONPTY=inbox` forces the inbox one, for comparing.
+//! `INALTERM_CONPTY=inbox` forces the inbox one and `INALTERM_CONPTY=<path to conpty.dll>` names one, for comparing.
+//!
+//! Flags: with Windows Terminal's ConPTY, `PSEUDOCONSOLE_GLYPH_WIDTH_WCSWIDTH`, so ConPTY measures text as alacritty's
+//! grid does (a width per code point; ConPTY's default, graphemes, counts an emoji sequence as two cells where the
+//! grid counts each part) and the cursor it keeps for console programs stays where ours is. Not
+//! `PSEUDOCONSOLE_INHERIT_CURSOR`: that is for a terminal reattaching to a buffer it already shows (ConPTY then asks
+//! where the cursor is and waits for the answer); a new shell starts on an empty grid.
 
 use std::ffi::{OsStr, c_void};
 use std::io;
@@ -29,6 +35,9 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{HRESULT, PCSTR, PCWSTR, PWSTR};
 
+/// ConPTY measures text a width per code point (wcswidth), as the grid does. Windows Terminal's ConPTY only.
+pub const PSEUDOCONSOLE_GLYPH_WIDTH_WCSWIDTH: u32 = 0x10;
+
 /// The pipe buffer between ConPTY and us, both ways (Windows Terminal uses 128 KiB).
 pub const PIPE_SIZE: u32 = 128 * 1024;
 
@@ -50,6 +59,13 @@ pub struct Api {
     pub modern: bool,
 }
 
+impl Api {
+    /// The flags a new pseudoconsole gets.
+    pub fn flags(&self) -> u32 {
+        if self.modern { PSEUDOCONSOLE_GLYPH_WIDTH_WCSWIDTH } else { 0 }
+    }
+}
+
 /// The API, loaded once.
 pub fn api() -> &'static Api {
     static API: OnceLock<Api> = OnceLock::new();
@@ -66,8 +82,12 @@ unsafe fn proc_addr<T>(module: HMODULE, name: &[u8]) -> Option<T> {
 }
 
 fn load() -> Api {
-    let forced_inbox = std::env::var("INALTERM_CONPTY").is_ok_and(|v| v.eq_ignore_ascii_case("inbox"));
-    let dll = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("conpty.dll"))).filter(|p| p.is_file());
+    let choice = std::env::var("INALTERM_CONPTY").unwrap_or_default();
+    let forced_inbox = choice.eq_ignore_ascii_case("inbox");
+    let named = (!choice.is_empty() && !forced_inbox).then(|| std::path::PathBuf::from(&choice));
+    let dll = named
+        .or_else(|| std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("conpty.dll"))))
+        .filter(|p| p.is_file());
     if !forced_inbox && let Some(path) = dll {
         match unsafe { load_dll(&path) } {
             Some(api) => {

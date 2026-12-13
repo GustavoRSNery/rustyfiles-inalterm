@@ -172,7 +172,7 @@ mod win {
             let cmdline = conpty::command_line(&launch.program, &launch.args);
             let cols = size.cols.min(i16::MAX as usize) as u16;
             let rows = size.rows.min(i16::MAX as usize) as u16;
-            let spawned = conpty::spawn(&cmdline, launch.cwd.as_deref(), &block, cols, rows, 0)?;
+            let spawned = conpty::spawn(&cmdline, launch.cwd.as_deref(), &block, cols, rows, conpty::api().flags())?;
             let process = Arc::new(spawned.process);
 
             // writer: blocking writes off the UI thread (a big paste can wait on ConPTY)
