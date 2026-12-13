@@ -1,0 +1,78 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/inal-ui",
+    "crates/inal-term",
+    "crates/inal-panes",
+    "crates/inal-tree",
+    "crates/inal-zed",
+    "crates/inalterm",
+]
+default-members = ["crates/inalterm"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+inal-ui = { path = "crates/inal-ui" }
+inal-term = { path = "crates/inal-term" }
+inal-panes = { path = "crates/inal-panes" }
+inal-tree = { path = "crates/inal-tree" }
+inal-zed = { path = "crates/inal-zed" }
+
+# Exactly this version: rustyfiles' GPUI Windows fork (patch below) is built for it. A newer gpui-kit asks for a newer
+# gpui-pre-windows, which the patch would then no longer replace.
+gpui-kit = "=0.9.0"
+# the image crate GPUI uses (RenderImage frames)
+image = { version = "0.25", default-features = false }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+anyhow = "1"
+log = "0.4"
+env_logger = "0.11"
+futures = "0.3"
+dirs = "6"
+
+# HyperGlass, rustyfiles' live glass backdrop (Windows only).
+# TODO(release): switch to a git dependency on rustyfiles (crates/rf-glass) pinned to a rev, as HyperTask does; the path
+# only works on a machine where rustyfiles sits next to inalterm.
+rf-glass = { path = "../rustyfiles/crates/rf-glass" }
+
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Dwm",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# dependencies (GPUI, the renderer, the terminal engine) built optimised: a debug terminal must still scroll smoothly
+opt-level = 2
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# A quick optimised build for trying things out: release speed, much shorter link.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
+[patch.crates-io]
+# rustyfiles' fork of GPUI's Windows layer (window materials, transparent windows for HyperGlass, renderer); the same rev
+# as rustyfiles so inalterm looks and behaves like it.
+gpui-pre-windows = { git = "https://github.com/gelenmedya/gpui-pre-windows", rev = "2db16dabfd5cba5b61da3ee512605d5e7150f6c8" }

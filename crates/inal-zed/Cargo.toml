@@ -1,0 +1,12 @@
+[package]
+name = "inal-zed"
+description = "Zed extension registry support for inalterm: themes and icon themes, and the Extensions page"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+inal-ui.workspace = true
+log.workspace = true

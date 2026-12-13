@@ -1,0 +1,12 @@
+[package]
+name = "inal-term"
+description = "inalterm's terminal engine (alacritty_terminal + ConPTY) and the TerminalView GPUI view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+inal-ui.workspace = true
+log.workspace = true
