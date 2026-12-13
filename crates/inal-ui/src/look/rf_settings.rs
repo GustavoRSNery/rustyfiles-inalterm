@@ -200,9 +200,14 @@ mod tests {
                 backdrop: Backdrop::Solid,
                 theme_folder: Some("Nord".into()),
                 animations: Animations::System,
+                hg: HG_DEFAULT,
+                hg_freeze_behind: false,
             }
         );
         assert_eq!(parse_settings("animations = \"on\"").unwrap().animations, Animations::On);
+        let hg = parse_settings("hg_frost = 37\nhg_surface = 148\nhg_tint = \"x\"\nhg_freeze_behind = true").unwrap();
+        assert_eq!(hg.hg, [37, 50, 67, 62, 100]);
+        assert!(hg.hg_freeze_behind);
         assert_eq!(parse_settings("animations = \"off\"").unwrap().animations, Animations::Off);
     }
 
