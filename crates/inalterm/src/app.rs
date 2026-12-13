@@ -75,15 +75,9 @@ pub struct Workspace {
     _subs: Vec<Subscription>,
 }
 
-pub fn logo() -> Arc<RenderImage> {
-    static LOGO: std::sync::LazyLock<Arc<RenderImage>> = std::sync::LazyLock::new(|| {
-        const SIZE: u32 = 64;
-        let pixels = include_bytes!("../assets/inalterm-64.bgra").to_vec();
-        let buf = image::RgbaImage::from_raw(SIZE, SIZE, pixels).expect("64 x 64 x 4 bytes");
-        Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))
-    });
-    LOGO.clone()
-}
+/// The logo's mark and its wordmark (served by main.rs' asset source), drawn in the text colour.
+pub const LOGO_ICON: &str = "inalterm/icon.svg";
+pub const LOGO_WORDMARK: &str = "inalterm/wordmark.svg";
 
 /// Zed icon themes in the file tree: the theme's own SVG files, drawn in their colours.
 struct ZedIcons(Arc<IconTheme>);
@@ -797,8 +791,9 @@ impl Workspace {
                         .flex_none()
                         .items_center()
                         .gap(px(8.))
-                        .child(img(logo()).size(px(16.)).flex_none())
-                        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child("inalterm"))
+                        .child(svg().path(LOGO_ICON).w(px(15.)).h(px(16.5)).flex_none().text_color(p.text))
+                        // the wordmark's viewBox is 4010 x 780 font units: 12 px high
+                        .child(svg().path(LOGO_WORDMARK).w(px(61.7)).h(px(12.)).flex_none().text_color(p.text))
                         .child(
                             icon_button("toggle-sidebar", names::SIDEBAR)
                                 .active(sidebar_open)

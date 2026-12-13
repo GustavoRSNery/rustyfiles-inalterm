@@ -23,6 +23,31 @@ use inal_ui::look::{self, ThemePref};
 /// The `--lang` rustyfiles started us with (the language setting's "Automatic" falls back to it).
 pub static LANG_ARG: OnceLock<Option<String>> = OnceLock::new();
 
+const FONTS: [&[u8]; 5] = [
+    include_bytes!("../assets/fonts/InalSans-Regular.otf"),
+    include_bytes!("../assets/fonts/InalSans-Medium.otf"),
+    include_bytes!("../assets/fonts/InalSans-SemiBold.otf"),
+    include_bytes!("../assets/fonts/InalSans-Bold.otf"),
+    include_bytes!("../assets/fonts/InalSansGeo-Bold.otf"),
+];
+
+/// gpui-kit's icon catalogue plus inalterm's own logo (`inalterm/icon.svg`, `inalterm/wordmark.svg`).
+struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> anyhow::Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        match path {
+            app::LOGO_ICON => Ok(Some(include_bytes!("../assets/icon.svg").as_slice().into())),
+            app::LOGO_WORDMARK => Ok(Some(include_bytes!("../assets/wordmark.svg").as_slice().into())),
+            _ => gpui_kit::assets::AllAssets.load(path),
+        }
+    }
+
+    fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
+        gpui_kit::assets::AllAssets.list(path)
+    }
+}
+
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let args = args::parse(std::env::args().skip(1));
@@ -39,7 +64,11 @@ fn main() {
         None => app::Start::Restore,
     };
 
-    gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
+    gpui_kit::application().with_assets(Assets).run(move |cx| {
+        // Inal Sans (the UI font) and Inal Sans Geo (the wordmark's), embedded so they need not be installed
+        if let Err(e) = cx.text_system().add_fonts(FONTS.iter().map(|f| std::borrow::Cow::Borrowed(*f)).collect()) {
+            log::warn!("embedded fonts: {e}");
+        }
         gpui_kit::init(cx);
         inal_ui::theme::init(&first, look::is_dark(cx.window_appearance()), cx);
         inal_zed::init(cx);
