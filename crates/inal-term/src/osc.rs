@@ -316,12 +316,12 @@ mod tests {
         let out = found(&[b"\x1b[c\x1b[?1004h\x1b[?90", b"01h hi \x1b[?1004;9001l"]);
         assert_eq!(out, vec![Found::Win32Input(true), Found::Win32Input(false)]);
         assert_eq!(found(&[b"\x1b[>q\x1b[>0q\x1b[>1q"]), vec![Found::XtVersion, Found::XtVersion]);
-        let out = found(&[b"\x1b]9;Build done\x07\x1b]9;4;1;50\x07\x1b]777;notify;Claude;Needs you\x1b\\"]);
+        let out = found(&[b"\x1b]9;Build done\x07\x1b]9;4;1;50\x07\x1b]777;notify;Agent;Needs you\x1b\\"]);
         assert_eq!(
             out,
             vec![
                 Found::Notify { title: String::new(), body: "Build done".into() },
-                Found::Notify { title: "Claude".into(), body: "Needs you".into() },
+                Found::Notify { title: "Agent".into(), body: "Needs you".into() },
             ]
         );
         let out = found(&[b"\x1b]7501;?\x1b\\\x1b]7501;state=working\x07\x1b]133;A\x07\x1b]7501;state=bogus\x07"]);

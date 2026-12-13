@@ -47,10 +47,11 @@ tar = "0.4"
 # the terminal engine (grid, parser, ConPTY through its tty module)
 alacritty_terminal = "0.26"
 
-# HyperGlass, rustyfiles' live glass backdrop (Windows only).
-# TODO(release): switch to a git dependency on rustyfiles (crates/rf-glass) pinned to a rev, as HyperTask does; the path
-# only works on a machine where rustyfiles sits next to inalterm.
-rf-glass = { path = "../rustyfiles/crates/rf-glass" }
+# HyperGlass, rustyfiles' live glass backdrop (Windows only), from rustyfiles' repository at a fixed commit.
+# To work on it next to a rustyfiles checkout, override it locally (not committed):
+#   [patch."https://github.com/gelenmedya/rustyfiles"]
+#   rf-glass = { path = "../rustyfiles/crates/rf-glass" }
+rf-glass = { git = "https://github.com/gelenmedya/rustyfiles", rev = "8a204b70a1d3a845d0e3fca29ae59ea169e86f4e" }
 
 windows = { version = "0.62", features = [
     "Win32_Foundation",

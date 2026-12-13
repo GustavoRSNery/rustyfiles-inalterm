@@ -71,15 +71,14 @@ fn pill(top: f32, bg: Hsla, border: Option<Hsla>) -> Div {
 
 impl FileTree {
     fn glyph(&self, e: &Entry, expanded: bool, p: &Palette) -> Glyph {
-        if let Some(provider) = &self.icons {
-            if let Some(s) = provider.icon(&e.path, e.is_dir, expanded) {
+        if let Some(provider) = &self.icons
+            && let Some(s) = provider.icon(&e.path, e.is_dir, expanded) {
                 if Path::new(s.as_ref()).is_absolute() {
                     return Glyph::Image(PathBuf::from(s.as_ref()));
                 }
                 let color = if e.is_dir { Hsla { a: 0.9, ..p.accent } } else { p.text_secondary };
                 return Glyph::Svg(s, color);
             }
-        }
         Glyph::Svg(default_icon(&e.path, e.is_dir, expanded).path(), default_tint(&e.path, e.is_dir, p))
     }
 
@@ -115,17 +114,15 @@ impl FileTree {
                 let top = y.floor();
                 top == ix as f32 || (ix == range.start && top < ix as f32 && y + 1. > ix as f32)
             };
-            if let Some((y, a)) = hov {
-                if host(y) {
+            if let Some((y, a)) = hov
+                && host(y) {
                     el = el.child(pill((y - ix as f32) * ROW_H, Hsla { a: p.hover.a * a, ..p.hover }, None));
                 }
-            }
-            if let Some((y, a)) = sel {
-                if host(y) {
+            if let Some((y, a)) = sel
+                && host(y) {
                     let border = Hsla { a: sel_border.a * a, ..sel_border };
                     el = el.child(pill((y - ix as f32) * ROW_H, Hsla { a: sel_bg.a * a, ..sel_bg }, Some(border)));
                 }
-            }
 
             for d in 0..row.depth {
                 let active = active_guide.as_ref().is_some_and(|(dir, level)| *level == d && e.path.starts_with(dir));

@@ -24,11 +24,10 @@ pub fn read_dir_entries(dir: &Path) -> io::Result<Vec<Entry>> {
             use std::os::windows::fs::MetadataExt;
             const HIDDEN: u32 = 0x2;
             const SYSTEM: u32 = 0x4;
-            if let Ok(m) = de.metadata() {
-                if m.file_attributes() & (HIDDEN | SYSTEM) != 0 {
+            if let Ok(m) = de.metadata()
+                && m.file_attributes() & (HIDDEN | SYSTEM) != 0 {
                     e.hidden = true;
                 }
-            }
         }
         out.push(e);
     }

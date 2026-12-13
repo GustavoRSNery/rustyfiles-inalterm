@@ -155,6 +155,7 @@ pub type Rect = (f32, f32, f32, f32);
 /// The rectangles of a `Lines` shape in the cell (`x`, `y`, `w`, `h`). `light` is a light stroke's thickness in pixels
 /// (already a whole number of device pixels); `snap` rounds a coordinate to the device pixel grid so neighbouring cells
 /// share their edges.
+#[allow(clippy::too_many_arguments)]
 pub fn line_rects(arms: [Weight; 4], x: f32, y: f32, w: f32, h: f32, light: f32, snap: impl Fn(f32) -> f32, out: &mut Vec<Rect>) {
     let [up, right, down, left] = arms;
     let heavy = light * 2.0;

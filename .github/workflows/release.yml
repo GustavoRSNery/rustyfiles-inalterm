@@ -1,0 +1,66 @@
+name: Release
+
+# Push a tag like v0.1.0: builds inalterm for x64 and arm64, zips each and publishes a GitHub release with the zips and
+# their SHA-256. rustyfiles installs the add-on from these zips (its id is "inalterm", so inalterm.exe is at the top of
+# the zip, with the ConPTY it runs shells on next to it), checking the SHA-256 against its addons.json.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            arch: x64
+          - target: aarch64-pc-windows-msvc
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Version matches the tag
+        shell: pwsh
+        run: |
+          $v = '${{ github.ref_name }}'.TrimStart('v')
+          $crate = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if ($v -ne $crate) { throw "tag $v but Cargo.toml says $crate" }
+      - name: Build
+        run: cargo build --release --locked -p inalterm --target ${{ matrix.target }}
+      - name: Zip
+        shell: pwsh
+        run: |
+          $v = '${{ github.ref_name }}'.TrimStart('v')
+          $out = 'target/${{ matrix.target }}/release'
+          New-Item -ItemType Directory pack | Out-Null
+          Copy-Item "$out/inalterm.exe", "$out/conpty.dll", "$out/OpenConsole.exe", LICENSE, README.md, THIRD-PARTY-NOTICES.md pack
+          $zip = "inalterm-$v-${{ matrix.arch }}.zip"
+          Compress-Archive -Path pack/* -DestinationPath $zip
+          (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() + "  $zip" | Out-File -Encoding ascii "$zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.arch }}
+          path: inalterm-*.zip*
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "inalterm $v" --notes "inalterm $v, the rustyfiles terminal add-on (experimental). Installed from rustyfiles' Settings > Add-ons; the zip also runs on its own." inalterm-*.zip inalterm-*.zip.sha256

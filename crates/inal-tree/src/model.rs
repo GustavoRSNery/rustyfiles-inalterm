@@ -269,11 +269,10 @@ impl TreeModel {
 
     /// Adds (or removes, with None) the name field for a new file or folder in `dir`. The folder is opened.
     pub fn set_pending_new(&mut self, pending: Option<(PathBuf, bool)>) {
-        if let Some((dir, _)) = &pending {
-            if dir != &self.root {
+        if let Some((dir, _)) = &pending
+            && dir != &self.root {
                 self.expanded.insert(dir.clone());
             }
-        }
         self.pending_new = pending;
         self.rebuild();
     }
@@ -309,8 +308,8 @@ impl TreeModel {
 
     fn push_dir(&self, dir: &Path, depth: usize, rows: &mut Vec<Row>, visible: &mut Vec<PathBuf>, needs: &mut Vec<PathBuf>) {
         // the name field shows even before the folder is read, so it keeps its focus
-        if let Some((pd, is_dir)) = &self.pending_new {
-            if pd == dir {
+        if let Some((pd, is_dir)) = &self.pending_new
+            && pd == dir {
                 rows.push(Row {
                     entry: Arc::new(Entry { path: dir.join(""), name: SharedString::default(), is_dir: *is_dir, hidden: false, symlink: false }),
                     depth,
@@ -319,7 +318,6 @@ impl TreeModel {
                     kind: RowKind::NewEntry { is_dir: *is_dir },
                 });
             }
-        }
         let Some(children) = self.children.get(dir) else {
             if !self.loading.contains(dir) {
                 needs.push(dir.to_path_buf());
@@ -368,7 +366,7 @@ mod tests {
 
     #[test]
     fn folders_first() {
-        let mut v = vec![e("r/b.txt", false), e("r/z", true), e("r/A.txt", false), e("r/a", true), e("r/f10", false), e("r/f9", false)];
+        let mut v = [e("r/b.txt", false), e("r/z", true), e("r/A.txt", false), e("r/a", true), e("r/f10", false), e("r/f9", false)];
         v.sort_by(compare_entries);
         let n: Vec<&str> = v.iter().map(|e| e.name.as_ref()).collect();
         assert_eq!(n, ["a", "z", "A.txt", "b.txt", "f9", "f10"]);

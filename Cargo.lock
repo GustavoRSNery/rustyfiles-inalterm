@@ -5585,6 +5585,7 @@ dependencies = [
 [[package]]
 name = "rf-glass"
 version = "1.2.1"
+source = "git+https://github.com/gelenmedya/rustyfiles?rev=8a204b70a1d3a845d0e3fca29ae59ea169e86f4e#8a204b70a1d3a845d0e3fca29ae59ea169e86f4e"
 dependencies = [
  "crossbeam-channel",
  "log",

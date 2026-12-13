@@ -29,7 +29,7 @@ fn styled_line(out: &mut Vec<u8>, i: usize, cols: usize) {
     len += 7;
     while len < cols.saturating_sub(12) {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-        let w = WORDS[(seed >> 33) as usize % WORDS.len()];
+        let w = WORDS[(seed >> 33) % WORDS.len()];
         let style = (seed >> 20) % 7;
         match style {
             0 => {

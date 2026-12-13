@@ -4,6 +4,9 @@
 //! It runs nothing itself: a chosen row goes back to the window as a `Cmd`. Search is `fuzzy` (plain, tested). Adapted
 //! from HyperTask's palette (same author, MIT).
 
+// highlight runs are lists of ranges, often a list of one
+#![allow(clippy::single_range_in_vec_init)]
+
 use std::ops::Range;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -228,7 +231,7 @@ impl Palette {
             .collect();
         if !q.is_empty() {
             // stable: equal scores keep the list's own order
-            hits.sort_by(|a, b| b.0.cmp(&a.0));
+            hits.sort_by_key(|h| std::cmp::Reverse(h.0));
         }
         self.hits = hits.into_iter().map(|(_, i, r)| (i, r)).collect();
         self.selected = 0;

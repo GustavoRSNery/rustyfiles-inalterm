@@ -148,7 +148,7 @@ pub fn dib_to_rgba(dib: &[u8]) -> Result<image::RgbaImage, String> {
     }
     if bpp == 32 && !any_alpha {
         // an all-zero alpha channel means "no alpha", not "invisible"
-        out.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+        out.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[3] = 255);
     }
     image::RgbaImage::from_raw(w as u32, h as u32, out).ok_or_else(bad)
 }

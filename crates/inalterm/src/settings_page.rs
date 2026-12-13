@@ -17,6 +17,9 @@ use inal_ui::{Settings, Theme, t};
 
 use crate::shells;
 
+/// A section of the page: its title, icon, and rows (label, hint, control).
+type Section = (&'static str, IconName, Vec<(&'static str, Option<&'static str>, AnyElement)>);
+
 pub enum SettingsEvent {
     OpenExtensions,
 }
@@ -445,7 +448,7 @@ impl Render for SettingsPage {
             cx,
         );
 
-        let sections: Vec<(&'static str, IconName, Vec<(&'static str, Option<&'static str>, AnyElement)>)> = vec![
+        let sections: Vec<Section> = vec![
             (
                 t!("Appearance"),
                 IconName::Palette,

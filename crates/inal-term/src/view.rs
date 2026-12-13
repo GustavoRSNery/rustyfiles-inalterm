@@ -415,8 +415,8 @@ impl TerminalView {
         let from_status = self.status.summary().and_then(|r| match r.state {
             State::Working => Some(Activity::Working(r.progress)),
             State::Blocked => Some(Activity::Waiting),
-            State::Done => Some(Activity::Done { fade: fade() }).filter(|_| fade() > 0.0),
-            State::Error => Some(Activity::Error { fade: fade() }).filter(|_| fade() > 0.0),
+            State::Done => (fade() > 0.0).then(|| Activity::Done { fade: fade() }),
+            State::Error => (fade() > 0.0).then(|| Activity::Error { fade: fade() }),
             State::Idle => None,
         });
         from_status.or(self.attention.map(|since| Activity::Attention { since }))
@@ -1106,9 +1106,11 @@ impl TerminalView {
 
         frame.mouse_cursor = if self.hover.is_some() {
             CursorStyle::PointingHand
-        } else if self.scrollbar_hover || self.scrollbar_drag.is_some() {
-            CursorStyle::Arrow
-        } else if mode.intersects(TermMode::MOUSE_MODE) && !window.modifiers().shift {
+        } else if self.scrollbar_hover
+            || self.scrollbar_drag.is_some()
+            || (mode.intersects(TermMode::MOUSE_MODE) && !window.modifiers().shift)
+        {
+            // the scrollbar, or a program that takes the mouse (Shift selects text there)
             CursorStyle::Arrow
         } else {
             CursorStyle::IBeam
@@ -1315,12 +1317,11 @@ impl TerminalView {
             }
             return;
         }
-        if hovered && e.pressed_button.is_none() && self.mode().contains(TermMode::MOUSE_MOTION) && !e.modifiers.shift {
-            if self.last_report_cell != Some(cell) {
+        if hovered && e.pressed_button.is_none() && self.mode().contains(TermMode::MOUSE_MOTION) && !e.modifiers.shift
+            && self.last_report_cell != Some(cell) {
                 self.last_report_cell = Some(cell);
                 self.report_mouse(mouse::Button::None, mouse::Kind::Motion, &e.modifiers, cell);
             }
-        }
 
         // selection drag
         if e.pressed_button == Some(MouseButton::Left)
@@ -1837,7 +1838,7 @@ impl TerminalView {
 
     fn render_find_bar(&self, v: f32, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::get(cx);
-        let p = theme.palette().clone();
+        let p = *theme.palette();
         let ui_font = theme.fonts.ui_family.clone();
         let mono = theme.fonts.mono(FontWeight::NORMAL, FontStyle::Normal);
         let (query, missing) = self.find.as_ref().map(|f| (f.query.clone(), f.missing)).unwrap_or_default();

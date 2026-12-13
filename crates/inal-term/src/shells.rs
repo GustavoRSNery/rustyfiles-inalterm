@@ -140,8 +140,8 @@ fn wsl_distros() -> Vec<String> {
 
 /// `wsl -l -q` prints UTF-16 (little endian), one name a line; Docker's internal distributions are left out.
 pub(crate) fn parse_wsl_list(bytes: &[u8]) -> Vec<String> {
-    let text = if bytes.len() >= 2 && bytes.len() % 2 == 0 && bytes.iter().skip(1).step_by(2).filter(|b| **b == 0).count() * 2 >= bytes.len() / 2 {
-        let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let text = if bytes.len() >= 2 && bytes.len().is_multiple_of(2) && bytes.iter().skip(1).step_by(2).filter(|b| **b == 0).count() * 2 >= bytes.len() / 2 {
+        let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         String::from_utf16_lossy(&units)
     } else {
         String::from_utf8_lossy(bytes).into_owned()
@@ -221,12 +221,11 @@ pub(crate) fn launch_command(profile: &ShellProfile, cwd: Option<&std::path::Pat
             _ => hook.to_string(),
         };
         env.push(("PROMPT_COMMAND".into(), joined));
-    } else if (id == "wsl" || id.starts_with("wsl:")) && !args.iter().any(|a| a == "--cd") {
-        if let Some(dir) = cwd {
+    } else if (id == "wsl" || id.starts_with("wsl:")) && !args.iter().any(|a| a == "--cd")
+        && let Some(dir) = cwd {
             args.push("--cd".into());
             args.push(dir.to_string_lossy().into_owned());
         }
-    }
     (program, args, env)
 }
 

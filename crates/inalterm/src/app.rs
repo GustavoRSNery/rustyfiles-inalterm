@@ -876,7 +876,7 @@ impl Workspace {
                                         .flex_none()
                                         .text_color(if sidebar_open { p.accent } else { p.text })
                                         .with_transformation(Transformation::rotate(radians(
-                                            logo_turn as f32 * std::f32::consts::TAU,
+                                            logo_turn * std::f32::consts::TAU,
                                         ))),
                                 ),
                         )
@@ -1348,9 +1348,9 @@ impl Render for Workspace {
                 crate::open_main_window(Start::Folder(cwd), cx);
             }))
             // terminal actions from the palette while a page has the keyboard: the active terminal does them
-            .on_action(cx.listener(|this, _: &inal_term::actions::Find, window, cx| this.to_terminal(window, cx, |t, cx| t.toggle_find(cx))))
-            .on_action(cx.listener(|this, _: &inal_term::actions::Clear, window, cx| this.to_terminal(window, cx, |t, cx| t.clear(cx))))
-            .on_action(cx.listener(|this, _: &inal_term::actions::Restart, window, cx| this.to_terminal(window, cx, |t, cx| t.restart(cx))))
+            .on_action(cx.listener(|this, _: &inal_term::actions::Find, window, cx| this.with_terminal(window, cx, |t, cx| t.toggle_find(cx))))
+            .on_action(cx.listener(|this, _: &inal_term::actions::Clear, window, cx| this.with_terminal(window, cx, |t, cx| t.clear(cx))))
+            .on_action(cx.listener(|this, _: &inal_term::actions::Restart, window, cx| this.with_terminal(window, cx, |t, cx| t.restart(cx))))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
                 if this.resizing_sidebar {
                     if e.pressed_button != Some(MouseButton::Left) {
@@ -1435,7 +1435,7 @@ impl Render for Workspace {
 
 impl Workspace {
     /// Does a terminal action on the active terminal (the keyboard was on a page) and gives it the keyboard.
-    fn to_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>, f: impl FnOnce(&mut TerminalView, &mut Context<TerminalView>)) {
+    fn with_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>, f: impl FnOnce(&mut TerminalView, &mut Context<TerminalView>)) {
         let Some(t) = self.active_terminal(cx) else { return };
         let handle = t.read(cx).focus_handle(cx);
         handle.focus(window, cx);

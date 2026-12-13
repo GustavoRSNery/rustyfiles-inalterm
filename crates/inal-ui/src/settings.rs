@@ -198,9 +198,7 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let mut s = Settings::default();
-        s.backdrop = "glass".into();
-        s.font_size = 15.0;
+        let s = Settings { backdrop: "glass".into(), font_size: 15.0, ..Settings::default() };
         assert_eq!(Settings::parse(&s.to_toml()).unwrap(), s);
     }
 

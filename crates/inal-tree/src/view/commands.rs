@@ -16,6 +16,9 @@ use super::*;
 use crate::model::{Entry, RowKind};
 use crate::{FileTreeEvent, fsops};
 
+/// A row of the tree's menu: its command, icon, label and key hint (`None` in the list is a separator).
+type MenuItem = (Cmd, IconName, &'static str, Option<&'static str>);
+
 impl FileTree {
     pub(super) fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
         if self.editing.is_some() || self.model.is_empty() {
@@ -98,11 +101,10 @@ impl FileTree {
 
     /// Runs `cmd` on the selected row from a key: nothing while a name is being typed, nothing without a row.
     fn run_on_selected(&mut self, cmd: Cmd, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editing.is_none() {
-            if let Some(e) = self.selected_entry() {
+        if self.editing.is_none()
+            && let Some(e) = self.selected_entry() {
                 self.run(cmd, Some(e), window, cx);
             }
-        }
     }
 
     pub(super) fn on_open(&mut self, _: &Open, w: &mut Window, cx: &mut Context<Self>) {
@@ -232,18 +234,16 @@ impl FileTree {
     /// took its place, as Explorer does.
     fn removed(&mut self, path: &Path, keep_ix: Option<usize>, cx: &mut Context<Self>) {
         let was_selected = self.selected.as_deref() == Some(path);
-        if let Some(parent) = path.parent() {
-            if let Some(children) = self.model.children(parent) {
+        if let Some(parent) = path.parent()
+            && let Some(children) = self.model.children(parent) {
                 let left: Vec<Entry> = children.iter().filter(|e| e.path != path).map(|e| (**e).clone()).collect();
                 self.model.set_children(parent, left);
             }
-        }
         self.after_change(cx);
-        if was_selected {
-            if let Some(ix) = keep_ix.filter(|_| !self.model.is_empty()) {
+        if was_selected
+            && let Some(ix) = keep_ix.filter(|_| !self.model.is_empty()) {
                 self.select_ix(ix.min(self.model.len() - 1), cx);
             }
-        }
     }
 
     // ---- inline name field ----
@@ -374,7 +374,7 @@ impl FileTree {
         cx.notify();
     }
 
-    fn menu_items(target: Option<&Entry>) -> Vec<Option<(Cmd, IconName, &'static str, Option<&'static str>)>> {
+    fn menu_items(target: Option<&Entry>) -> Vec<Option<MenuItem>> {
         let reveal = if fsops::rustyfiles_exe().is_some() { t!("Reveal in rustyfiles") } else { t!("Reveal in File Explorer") };
         let mut v = Vec::new();
         match target {

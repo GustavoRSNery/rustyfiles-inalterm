@@ -202,13 +202,12 @@ impl FileTree {
 
         let (tx, mut rx) = mpsc::unbounded::<PathBuf>();
         let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if let Ok(ev) = res {
-                if watch_relevant(&ev.kind) {
+            if let Ok(ev) = res
+                && watch_relevant(&ev.kind) {
                     for p in ev.paths {
                         let _ = tx.unbounded_send(p);
                     }
                 }
-            }
         })
         .map_err(|e| log::warn!("file tree: no watcher: {e}"))
         .ok();
@@ -437,11 +436,10 @@ impl FileTree {
                 self.model.set_failed(&dir);
             }
         }
-        if let Some(p) = &self.pending_reveal {
-            if p.parent() == Some(dir.as_path()) && self.model.index_of(p).is_none() {
+        if let Some(p) = &self.pending_reveal
+            && p.parent() == Some(dir.as_path()) && self.model.index_of(p).is_none() {
                 self.pending_reveal = None;
             }
-        }
         self.after_change(cx);
     }
 
@@ -482,11 +480,10 @@ impl FileTree {
     fn on_disk_changes(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let mut dirs: HashSet<PathBuf> = HashSet::new();
         for p in paths {
-            if let Some(parent) = p.parent() {
-                if self.watched.contains(parent) {
+            if let Some(parent) = p.parent()
+                && self.watched.contains(parent) {
                     dirs.insert(parent.to_path_buf());
                 }
-            }
         }
         for d in dirs {
             self.load(d, cx);

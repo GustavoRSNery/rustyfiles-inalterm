@@ -204,10 +204,10 @@ impl Theme {
 
     fn recompute(&mut self, settings: &Settings) {
         let mut o = settings.overrides();
-        if let Some(z) = &self.zed {
-            if o.theme.unwrap_or(self.sources.rf.theme) != ThemePref::Black {
-                o.theme = Some(if z.dark { ThemePref::Dark } else { ThemePref::Light });
-            }
+        if let Some(z) = &self.zed
+            && o.theme.unwrap_or(self.sources.rf.theme) != ThemePref::Black
+        {
+            o.theme = Some(if z.dark { ThemePref::Dark } else { ThemePref::Light });
         }
         let mut look = resolve(&self.sources, &o, self.system_dark);
         if let Some(z) = &self.zed {
