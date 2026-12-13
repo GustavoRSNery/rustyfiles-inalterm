@@ -40,6 +40,10 @@ pub struct Settings {
     /// Lines of history each terminal keeps.
     pub scrollback: u32,
     pub show_file_tree: bool,
+    /// The file tree follows the active terminal's folder.
+    pub follow_cwd: bool,
+    /// The file tree shows hidden and system files (dimmed).
+    pub show_hidden: bool,
     /// The applied Zed theme ("" for none: rustyfiles' look).
     pub zed_theme: String,
     /// The applied Zed icon theme ("" for the built-in icons).
@@ -64,6 +68,8 @@ impl Default for Settings {
             copy_on_select: false,
             scrollback: 10_000,
             show_file_tree: true,
+            follow_cwd: true,
+            show_hidden: true,
             zed_theme: String::new(),
             zed_icon_theme: String::new(),
         }
@@ -148,8 +154,17 @@ impl Settings {
         if &next == cx.global::<Settings>() {
             return;
         }
+        // Saves run on threads; a newer change makes an older, still waiting save a no-op, so the file always ends
+        // with the last value even when changes come fast (a slider being dragged).
+        static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         let copy = next.clone();
         std::thread::spawn(move || {
+            let _one_at_a_time = WRITING.lock();
+            if GENERATION.load(std::sync::atomic::Ordering::SeqCst) != generation {
+                return;
+            }
             if let Err(e) = copy.save() {
                 log::warn!("saving settings.toml: {e}");
             }

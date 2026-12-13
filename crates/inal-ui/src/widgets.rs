@@ -163,7 +163,13 @@ pub fn kbd_hint(keys: &str) -> Div {
         if i > 0 {
             row = row.child(div().px(px(2.)).child(" "));
         }
-        for part in chord.split('-').filter(|p| !p.is_empty()) {
+        // "ctrl--" is ctrl and minus: the key after the last separator may itself be '-'
+        let (mods, key) = match chord.strip_suffix("--") {
+            Some(m) => (m, "-"),
+            None if chord == "-" => ("", "-"),
+            None => chord.rsplit_once('-').unwrap_or(("", chord)),
+        };
+        for part in mods.split('-').filter(|p| !p.is_empty()).chain(std::iter::once(key)) {
             row = row.child(div().px(px(4.)).rounded(px(3.)).border_1().border_color(gpui_kit::hsla(0., 0., 0.5, 0.35)).child(key_label(part)));
         }
     }

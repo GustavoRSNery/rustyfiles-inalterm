@@ -1,0 +1,79 @@
+# inalterm
+
+A terminal for Windows, written in Rust with GPUI (gpui-kit 0.9). It is a rustyfiles add-on and looks like
+rustyfiles: its own title bar, the same palette and accent, and rustyfiles' HyperGlass behind it.
+
+## Features
+
+- **Terminal engine**: alacritty_terminal on ConPTY. 16, 256 and true colour, box drawing drawn as shapes, CJK and
+  emoji, mouse reports for TUI programs, bracketed paste, OSC 8 links, OSC 52 clipboard. Text is drawn as shaped runs,
+  never an element per cell; an idle window asks for no frames.
+- **Shells**: PowerShell 7, Windows PowerShell, cmd, Git Bash, Nushell and every WSL distribution, found on a
+  background thread. Each shell reports its folder (OSC 7 / 9;9) so new tabs, splits and the file tree follow it.
+- **Splits and tabs**: a split tree with animated open and close, draggable dividers (double-click evens them), tab
+  drag and drop between panes and onto pane edges, maximize a pane.
+- **File tree**: a VS Code-like sidebar that follows the active terminal's folder, watches the disk, and has rename,
+  new file/folder, Recycle Bin, copy path and "open terminal here". Drag a file onto a terminal (or from File
+  Explorer) to type its quoted path.
+- **Command palette** (Ctrl+Shift+P): every action, fuzzy search with highlighted matches, and a theme picker that
+  shows each theme on the whole window while you arrow through it.
+- **Zed themes and icon themes**: browse, install, update and remove them from the Zed extension registry
+  (Extensions page), apply them from the palette or Settings.
+- **Settings page** (Ctrl+,): fonts, cursor, default shell, opacity over the glass, backdrop, animations, file tree,
+  language. Everything applies live and is saved to `%APPDATA%\inalterm\settings.toml`.
+- **What is kept**: window place, sidebar width, the split layout with each terminal's shell and folder.
+
+## Keys
+
+| Keys | Does |
+|---|---|
+| Ctrl+Shift+T | new tab (default shell); the arrow next to "+" picks another shell |
+| Ctrl+Shift+N | new window |
+| Ctrl+Shift+W | close tab (Ctrl+W too, except in a terminal, where the shell keeps it) |
+| Alt+Shift+= / Alt+Shift+- | split right / down (Ctrl+Shift+D splits right too) |
+| Alt+arrows | focus the pane in that direction |
+| Ctrl+Tab / Ctrl+Shift+Tab | next / previous tab (Ctrl+PageDown / PageUp too) |
+| Ctrl+Shift+PageDown / PageUp | move the tab right / left |
+| Ctrl+Shift+Enter | maximize or restore the pane |
+| Ctrl+B | file tree on or off; Ctrl+Shift+E focuses it |
+| Ctrl+= / Ctrl+- / Ctrl+0 | font size of the terminal, bigger / smaller / reset |
+| Ctrl+, | settings |
+| Ctrl+Shift+P or F1 | command palette |
+| Ctrl+Shift+X | extensions |
+| Ctrl+Shift+F | find in the terminal (Ctrl+F outside full-screen programs) |
+| Ctrl+Shift+C / Ctrl+V | copy / paste (Ctrl+C copies when there is a selection) |
+
+Everything else goes to the shell.
+
+## Look
+
+The colours come from rustyfiles: inalterm reads its `settings.toml` (`theme`, `accent_color`, `backdrop`,
+`theme_folder`) and the theme folder's `theme.toml`, read-only, and follows changes within about 2 s. rustyfiles
+starts inalterm with `--cwd <folder> --theme <theme> --lang <language>`, so the first frame is already right. A Zed
+theme, when one is applied, is laid over that look; "rustyfiles' look" takes it off again. The look settings in
+inalterm ("Follow rustyfiles" by default) can override theme, backdrop and animations.
+
+Every motion is a spring (sidebar, splits, tabs, palette, menus, switches) and settles instantly with animations off
+(rustyfiles' setting, Windows' "Animation effects", or inalterm's own).
+
+## HyperGlass
+
+When rustyfiles' backdrop is HyperGlass, inalterm attaches the same live glass (the `rf-glass` crate) behind its window:
+Mica first, then the glass once it has drawn. If it fails, the window falls back to Mica and the status bar says why.
+"Terminal opacity" in Settings sets how much of the glass shows through the terminal.
+
+## Build
+
+```
+cargo build --release -p inalterm
+```
+
+The exe is `target\release\inalterm.exe`. The workspace expects rustyfiles next to it (`..\rustyfiles`) for rf-glass.
+`INALTERM_CONFIG_DIR` points inalterm at another settings folder, so a test never touches the real one.
+
+Crates: `inal-ui` (look, motion, i18n, widgets), `inal-term` (engine and terminal view), `inal-panes` (split tree),
+`inal-tree` (file tree), `inal-zed` (Zed extensions), `inalterm` (the app).
+
+## License
+
+MIT

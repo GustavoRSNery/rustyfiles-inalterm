@@ -1,4 +1,5 @@
-//! What inalterm remembers between runs (`%APPDATA%\inalterm\state.toml`): the window's place, the sidebar. Read once
+//! What inalterm remembers between runs (`%APPDATA%\inalterm\state.toml`): the window's place, the sidebar, the
+//! split layout with each terminal's shell and folder. Read once
 //! at start; a missing or damaged file means the defaults and never stops the program.
 
 use serde::{Deserialize, Serialize};
@@ -31,11 +32,13 @@ pub struct State {
     pub window: Option<SavedWindow>,
     pub sidebar_open: bool,
     pub sidebar_width: f32,
+    /// The splits and tabs of the last window closed.
+    pub layout: Option<inal_panes::SerializedLayout>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self { window: None, sidebar_open: true, sidebar_width: DEFAULT_SIDEBAR }
+        Self { window: None, sidebar_open: true, sidebar_width: DEFAULT_SIDEBAR, layout: None }
     }
 }
 
@@ -91,6 +94,25 @@ mod tests {
             window: Some(SavedWindow { rect: Rect { x: 10., y: 20., w: 800., h: 600. }, maximized: true }),
             sidebar_open: false,
             sidebar_width: 300.,
+            layout: None,
+        };
+        assert_eq!(State::parse(&toml::to_string_pretty(&s).unwrap()), s);
+    }
+
+    #[test]
+    fn layout_round_trip() {
+        use inal_panes::{Axis, SerializedLayout, SerializedNode};
+        let pane = |k: &str| SerializedNode::Pane { active: 0, items: vec![k.to_string()] };
+        let s = State {
+            layout: Some(SerializedLayout {
+                active: 1,
+                root: SerializedNode::Split {
+                    axis: Axis::Horizontal,
+                    weights: vec![0.5, 0.5],
+                    children: vec![pane(r"terminal|pwsh|C:\a b"), pane("settings")],
+                },
+            }),
+            ..State::default()
         };
         assert_eq!(State::parse(&toml::to_string_pretty(&s).unwrap()), s);
     }

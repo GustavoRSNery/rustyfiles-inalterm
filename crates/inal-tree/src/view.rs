@@ -14,7 +14,7 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
-use inal_ui::Theme;
+use inal_ui::{Settings, Theme};
 use inal_ui::motion::{Clock, Motion, springs};
 use notify::Watcher as _;
 
@@ -184,7 +184,21 @@ fn watch_relevant(kind: &notify::EventKind) -> bool {
 impl FileTree {
     pub fn new(root: PathBuf, _window: &mut Window, cx: &mut Context<Self>) -> Self {
         init(cx);
-        let subs = vec![cx.observe_global::<Theme>(|_, cx| cx.notify())];
+        // follow and show-hidden live in the settings, so the header toggles and the settings page agree
+        let subs = vec![
+            cx.observe_global::<Theme>(|_, cx| cx.notify()),
+            cx.observe_global::<Settings>(|this: &mut Self, cx| {
+                let s = Settings::get(cx);
+                let (follow, hidden) = (s.follow_cwd, s.show_hidden);
+                this.follow = follow;
+                if this.model.show_hidden() != hidden {
+                    this.model.set_show_hidden(hidden);
+                    this.after_change(cx);
+                }
+                cx.notify();
+            }),
+        ];
+        let (follow, show_hidden) = { let s = Settings::get(cx); (s.follow_cwd, s.show_hidden) };
 
         let (tx, mut rx) = mpsc::unbounded::<PathBuf>();
         let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
@@ -222,7 +236,7 @@ impl FileTree {
             sel_ix: None,
             hovered: None,
             icons: None,
-            follow: true,
+            follow,
             clock: Clock::new(),
             now: 0.,
             sel_pill: Motion::at(springs::SNAPPY, 0.),
@@ -243,6 +257,9 @@ impl FileTree {
             _watch_task: watch_task,
             _subs: subs,
         };
+        if this.model.show_hidden() != show_hidden {
+            this.model.set_show_hidden(show_hidden);
+        }
         this.after_change(cx);
         this
     }
@@ -305,8 +322,10 @@ impl FileTree {
         self.follow
     }
 
+    /// Saved in the settings (`follow_cwd`).
     pub fn set_follow(&mut self, follow: bool, cx: &mut Context<Self>) {
         self.follow = follow;
+        Settings::update(cx, |s| s.follow_cwd = follow);
         cx.notify();
     }
 
@@ -315,8 +334,10 @@ impl FileTree {
     }
 
     /// Hidden and system files are shown dimmed, or not at all.
+    /// Saved in the settings (`show_hidden`).
     pub fn set_show_hidden(&mut self, show: bool, cx: &mut Context<Self>) {
         self.model.set_show_hidden(show);
+        Settings::update(cx, |s| s.show_hidden = show);
         self.after_change(cx);
     }
 

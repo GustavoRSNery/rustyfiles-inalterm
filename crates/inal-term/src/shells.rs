@@ -43,6 +43,13 @@ fn first_file(candidates: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> 
 /// The shells found here, best first: the first one is the default when the settings name none.
 #[cfg(windows)]
 pub fn detect_shells() -> Vec<ShellProfile> {
+    detect(true)
+}
+
+/// The shells found here; `wsl` lists the WSL distributions too (that asks wsl.exe, which can take a while the first
+/// time, so starting a terminal never does it unless a WSL shell was asked for).
+#[cfg(windows)]
+fn detect(wsl_distributions: bool) -> Vec<ShellProfile> {
     let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
     let sysroot = env("SystemRoot").unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
     let system32 = sysroot.join("System32");
@@ -75,7 +82,7 @@ pub fn detect_shells() -> Vec<ShellProfile> {
     }
     let wsl = system32.join("wsl.exe");
     if wsl.is_file() {
-        let distros = wsl_distros();
+        let distros = if wsl_distributions { wsl_distros() } else { Vec::new() };
         if distros.is_empty() {
             out.push(ShellProfile::new("wsl", "WSL", wsl, &[], "linux"));
         } else {
@@ -146,6 +153,25 @@ pub(crate) fn parse_wsl_list(bytes: &[u8]) -> Vec<String> {
 }
 
 /// The shell for an id from the settings, else the best one found.
+///
+/// Fast: a "wsl:<distribution>" id is made without asking wsl.exe, and no other id needs the WSL list.
+#[cfg(windows)]
+pub fn pick_shell(id: &str) -> Option<ShellProfile> {
+    if let Some(distro) = id.strip_prefix("wsl:").filter(|d| !d.is_empty()) {
+        let sysroot = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let wsl = sysroot.join(r"System32\wsl.exe");
+        if wsl.is_file() {
+            let mut p = ShellProfile::new(id, distro, wsl, &["-d"], "linux");
+            p.args.push(distro.to_string());
+            return Some(p);
+        }
+    }
+    let all = detect(false);
+    all.iter().find(|s| s.id == id).cloned().or_else(|| all.into_iter().next())
+}
+
+/// The shell for an id from the settings, else the best one found.
+#[cfg(not(windows))]
 pub fn pick_shell(id: &str) -> Option<ShellProfile> {
     let all = detect_shells();
     all.iter().find(|s| s.id == id).cloned().or_else(|| all.into_iter().next())

@@ -5,16 +5,23 @@
 mod app;
 mod args;
 mod glass;
+mod i18n_tr;
 mod items;
 mod keys;
+mod palette;
+mod settings_page;
+mod shells;
 mod state;
 
-use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use futures::StreamExt as _;
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 use inal_ui::look::{self, ThemePref};
+
+/// The `--lang` rustyfiles started us with (the language setting's "Automatic" falls back to it).
+pub static LANG_ARG: OnceLock<Option<String>> = OnceLock::new();
 
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
@@ -24,13 +31,21 @@ fn main() {
     // opens, so its first frame is already in the right colours; a thread keeps them live after that.
     let first = look::watch::read_now(theme_arg);
     inal_ui::i18n::init(Some(&first.settings.language), args.lang.as_deref());
-    let cwd = args.cwd.clone();
+    inal_ui::i18n::add_turkish(i18n_tr::TR);
+    let _ = LANG_ARG.set(args.lang.clone());
+    // rustyfiles' "open in inalterm" passes a folder: a fresh window there; else the last layout comes back
+    let start = match args.cwd.clone() {
+        Some(cwd) => app::Start::Folder(Some(cwd)),
+        None => app::Start::Restore,
+    };
 
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
         inal_ui::theme::init(&first, look::is_dark(cx.window_appearance()), cx);
         inal_zed::init(cx);
+        shells::init(cx);
         keys::bind_keys(cx);
+        palette::bind_keys(cx);
         cx.on_action(|_: &keys::Quit, cx| cx.quit());
 
         let mut updates = look::watch::watch(theme_arg, first.clone());
@@ -49,13 +64,13 @@ fn main() {
         })
         .detach();
 
-        open_main_window(cwd.clone(), cx);
+        open_main_window(start, cx);
         cx.activate(true);
     });
 }
 
 /// Opens a main window: where the last one was (if that place is still on a screen), else centred.
-pub fn open_main_window(cwd: Option<PathBuf>, cx: &mut App) {
+pub fn open_main_window(start: app::Start, cx: &mut App) {
     let saved = state::State::load();
     let screens: Vec<state::Rect> = cx
         .displays()
@@ -93,7 +108,7 @@ pub fn open_main_window(cwd: Option<PathBuf>, cx: &mut App) {
         window_background: inal_ui::Theme::get(cx).look.material,
         ..base
     };
-    let result = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| app::Workspace::new(cwd, saved, window, cx)));
+    let result = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| app::Workspace::new(start, saved, window, cx)));
     if let Err(e) = result {
         log::error!("could not open a window: {e}");
     }

@@ -275,6 +275,11 @@ impl TerminalView {
         self.shell.as_ref()
     }
 
+    /// The grid's columns and rows as last laid out (`None` before the first paint).
+    pub fn grid_size(&self) -> Option<(usize, usize)> {
+        self.geometry.map(|g| (g.cols, g.rows))
+    }
+
     /// Pastes text as the user would (bracketed paste when the program asked for it).
     pub fn paste(&mut self, text: &str, cx: &mut Context<Self>) {
         let bytes = keys::paste_bytes(text, self.mode());
