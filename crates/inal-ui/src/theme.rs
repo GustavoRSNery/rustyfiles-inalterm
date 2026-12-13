@@ -98,6 +98,14 @@ pub struct Fonts {
     pub line_height: f32,
 }
 
+/// The alpha of `window_bg` and `content_bg` over HyperGlass: rustyfiles' veil at its default surface wash (50).
+pub fn glass_washes(dark: bool) -> (f32, f32) {
+    if dark { (0.18, 0.22) } else { (0.20, 0.35) }
+}
+
+/// The alpha of bars over HyperGlass (rustyfiles' `glass_bar_wash` at 50): readable whatever is behind the glass.
+pub const GLASS_BAR_WASH: f32 = 0.55;
+
 /// The default UI font family. An app that does not embed it gets the system's fallback font.
 pub const UI_FONT: &str = "Inal Sans";
 /// The logo's font (the wordmark is drawn from an SVG; this is for headings that echo it).
@@ -207,6 +215,17 @@ impl Theme {
             .as_ref()
             .and_then(|z| z.terminal)
             .unwrap_or_else(|| TerminalColors::for_palette(&look.palette));
+        if self.glass_shown && look.palette.window_bg != hex(0x000000) {
+            // Over HyperGlass the washes are the veil, at rustyfiles' strength (its HyperGlass "surface wash" default):
+            // the strength made for Mica would hide most of the live screen. Bars stay readable.
+            let p = &mut look.palette;
+            let (w, c) = glass_washes(p.dark);
+            p.window_bg.a = w;
+            p.content_bg.a = c;
+            p.sidebar_bg.a = 0.0;
+            p.titlebar_bg.a = 0.0;
+            p.bar_bg = Hsla { a: GLASS_BAR_WASH, ..p.card_bg };
+        }
         self.look = look;
         self.fonts = Fonts::from_settings(settings);
         self.terminal_opacity = settings.terminal_opacity;
@@ -238,7 +257,14 @@ impl Theme {
     /// The terminal's background as painted: see-through over HyperGlass and Mica (the `terminal_opacity` setting),
     /// opaque on an opaque window.
     pub fn terminal_background(&self) -> Hsla {
-        let a = if self.see_through() { self.terminal_opacity } else { 1.0 };
+        let a = if self.glass_shown {
+            // one thin veil over the window's wash, as rustyfiles' content area; the setting scales it (0.72 = default)
+            (self.look.palette.content_bg.a * self.terminal_opacity / 0.72).clamp(0.0, 1.0)
+        } else if self.see_through() {
+            self.terminal_opacity
+        } else {
+            1.0
+        };
         Hsla { a, ..self.terminal.background }
     }
 

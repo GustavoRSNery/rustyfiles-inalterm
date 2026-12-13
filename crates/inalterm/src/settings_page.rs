@@ -431,6 +431,7 @@ impl Render for SettingsPage {
 
         // ---- file tree, language ----
         let follow = self.switch("follow", s.follow_cwd, |s| s.follow_cwd = !s.follow_cwd, cx);
+        let tree_at_start = self.switch("tree-at-start", s.show_file_tree, |s| s.show_file_tree = !s.show_file_tree, cx);
         let hidden = self.switch("hidden", s.show_hidden, |s| s.show_hidden = !s.show_hidden, cx);
         let language = self.segmented(
             "language",
@@ -475,6 +476,7 @@ impl Render for SettingsPage {
                 t!("File tree"),
                 IconName::FolderTree,
                 vec![
+                    (t!("Open at start"), Some(t!("Otherwise the logo or Ctrl+B opens it")), tree_at_start),
                     (t!("Follow the terminal's folder"), None, follow),
                     (t!("Show hidden files"), Some(t!("Dimmed when shown")), hidden),
                 ],

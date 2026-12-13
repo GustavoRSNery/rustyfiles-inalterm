@@ -62,6 +62,7 @@ pub struct Workspace {
     /// The title bar's chevron, for placing the menu under it.
     chevron_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     chevron_turn: Motion,
+    logo_turn: Motion,
     icon_theme: Option<Arc<IconTheme>>,
     state: State,
     clock: Clock,
@@ -160,6 +161,9 @@ impl Workspace {
             true
         });
 
+        // the tree starts closed unless Settings says otherwise; its width is remembered
+        let mut state = state;
+        state.sidebar_open = Settings::get(cx).show_file_tree;
         let open = if state.sidebar_open { state.sidebar_width } else { 0. };
         let mut this = Self {
             panes,
@@ -173,10 +177,11 @@ impl Workspace {
             menu: None,
             chevron_bounds: Rc::default(),
             chevron_turn: Motion::at(springs::LIVELY, 0.),
+            logo_turn: Motion::at(springs::BOUNCY, if state.sidebar_open { 1. } else { 0. }),
             icon_theme: None,
             state,
             clock: Clock::new(),
-            sidebar: Motion::at(springs::SMOOTH, open),
+            sidebar: Motion::at(springs::LIVELY, open),
             resizing_sidebar: false,
             glass: Glass::default(),
             applied: None,
@@ -707,6 +712,12 @@ impl Workspace {
         let cwd = term.as_ref().and_then(|t| t.read(cx).cwd());
         let shell = term.as_ref().and_then(|t| t.read(cx).shell().cloned());
         let sidebar_open = self.state.sidebar_open;
+        // the logo's mark turns a whole turn on a bouncy spring as the tree opens, and back as it closes
+        self.logo_turn.set_target(if sidebar_open { 1. } else { 0. }, now, animate);
+        let logo_turn = self.logo_turn.value(now);
+        if self.logo_turn.running(now) {
+            window.request_animation_frame();
+        }
 
         // the chevron turns half a turn while the menu is open
         let open = self.menu.as_ref().is_some_and(|m| !m.closing);
@@ -786,21 +797,35 @@ impl Workspace {
                 .gap(px(12.))
                 .pr(px(8.))
                 .child(
+                    // the logo is the file tree's button (Ctrl+B)
                     div()
+                        .id("logo")
                         .flex()
                         .flex_none()
                         .items_center()
                         .gap(px(8.))
-                        .child(svg().path(LOGO_ICON).w(px(15.)).h(px(16.5)).flex_none().text_color(p.text))
-                        // the wordmark's viewBox is 4010 x 780 font units: 12 px high
-                        .child(svg().path(LOGO_WORDMARK).w(px(61.7)).h(px(12.)).flex_none().text_color(p.text))
+                        .h(px(28.))
+                        .px(px(8.))
+                        .rounded(px(7.))
+                        .cursor_pointer()
+                        .when(sidebar_open, |d| d.bg(Hsla { a: p.hover.a * 0.6, ..p.hover }))
+                        .hover(move |s| s.bg(p.hover))
+                        .active(move |s| s.bg(p.pressed))
+                        .tooltip(|window, cx| {
+                            inal_ui::widgets::tooltip(t!("Show or hide the file tree").into(), Some(hints::TOGGLE_SIDEBAR.into()), window, cx)
+                        })
+                        .on_click(cx.listener(|this, _, window, cx| this.toggle_sidebar(window, cx)))
                         .child(
-                            icon_button("toggle-sidebar", names::SIDEBAR)
-                                .active(sidebar_open)
-                                .tooltip(t!("Toggle file tree"))
-                                .keys(hints::TOGGLE_SIDEBAR)
-                                .on_click(cx.listener(|this, _, window, cx| this.toggle_sidebar(window, cx))),
-                        ),
+                            svg()
+                                .path(LOGO_ICON)
+                                .w(px(15.))
+                                .h(px(16.5))
+                                .flex_none()
+                                .text_color(if sidebar_open { p.accent } else { p.text })
+                                .with_transformation(Transformation::rotate(radians(logo_turn as f32 * std::f32::consts::TAU))),
+                        )
+                        // the wordmark's viewBox is 4010 x 780 font units: 12 px high
+                        .child(svg().path(LOGO_WORDMARK).w(px(61.7)).h(px(12.)).flex_none().text_color(p.text)),
                 )
                 .child(self.breadcrumb(cwd.as_deref(), shell.as_ref(), cx))
                 .child(
@@ -1208,8 +1233,8 @@ impl Render for Workspace {
         let p = *theme.palette();
         let animate = theme.animate();
         let ui_font = theme.fonts.ui_family.clone();
-        // over HyperGlass the window's wash is thinner, so the glass reads as glass
-        let window_bg = if self.glass.shown() { Hsla { a: p.window_bg.a * 0.5, ..p.window_bg } } else { p.window_bg };
+        // (over HyperGlass the palette's washes are already the thin veil: inal_ui::theme::glass_washes)
+        let window_bg = p.window_bg;
 
         // the sidebar opens and closes on a spring; frames are asked for only while it moves
         let target = if self.state.sidebar_open { self.state.sidebar_width } else { 0. };

@@ -39,6 +39,7 @@ pub struct Settings {
     pub copy_on_select: bool,
     /// Lines of history each terminal keeps.
     pub scrollback: u32,
+    /// The file tree is open when a window starts (off by default: the logo or Ctrl+B opens it).
     pub show_file_tree: bool,
     /// The file tree follows the active terminal's folder.
     pub follow_cwd: bool,
@@ -67,7 +68,7 @@ impl Default for Settings {
             cursor_blink: true,
             copy_on_select: false,
             scrollback: 10_000,
-            show_file_tree: true,
+            show_file_tree: false,
             follow_cwd: true,
             show_hidden: true,
             zed_theme: String::new(),
