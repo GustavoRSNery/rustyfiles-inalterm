@@ -157,7 +157,11 @@ impl Workspace {
         let weak = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             if let Some(ws) = weak.upgrade() {
-                ws.update(cx, |ws, cx| ws.save_state(window, cx));
+                ws.update(cx, |ws, cx| {
+                    ws.save_state(window, cx);
+                    // while the window still has its handle (detaching later works on a destroyed window)
+                    ws.glass.stop();
+                });
             }
             true
         });
@@ -198,7 +202,21 @@ impl Workspace {
 
     /// `INALTERM_OPEN=palette|themes|shells|menu|settings|extensions` opens that at start: a development aid for
     /// looking at a surface without clicking to it.
+    ///
+    /// `INALTERM_TYPE=<text>` types the text (`\r` for Enter) into the first terminal: for measuring a flood of output.
     fn dev_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Ok(text) = std::env::var("INALTERM_TYPE")
+            && let Some(t) = self.active_terminal(cx)
+        {
+            let text = text.replace("\\r", "\r");
+            let t = t.downgrade();
+            // after the shell is up: a line editor starting (PSReadLine) drops what was typed before it
+            cx.spawn(async move |_, cx| {
+                cx.background_executor().timer(Duration::from_millis(2500)).await;
+                let _ = t.update(cx, |t, cx| t.send_text(&text, cx));
+            })
+            .detach();
+        }
         let Ok(what) = std::env::var("INALTERM_OPEN") else { return };
         let weak = cx.weak_entity();
         window.defer(cx, move |window, cx| {
@@ -328,6 +346,7 @@ impl Workspace {
         match e {
             PaneGroupEvent::Empty => {
                 self.save_state(window, cx);
+                self.glass.stop();
                 window.remove_window();
             }
             PaneGroupEvent::ActiveItemChanged => {

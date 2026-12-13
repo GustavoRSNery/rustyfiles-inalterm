@@ -130,6 +130,11 @@ pub fn resolve_path(text: &str, cwd: Option<&Path>) -> Option<PathBuf> {
         PathBuf::from(text)
     };
     let full = if expanded.is_absolute() { expanded } else { cwd?.join(expanded) };
+    // a network path is not looked up: an unreachable server would hold the UI for seconds
+    let s = full.as_os_str().to_string_lossy();
+    if s.starts_with("\\\\") || s.starts_with("//") {
+        return (full.components().count() > 2).then_some(full);
+    }
     full.exists().then_some(full)
 }
 

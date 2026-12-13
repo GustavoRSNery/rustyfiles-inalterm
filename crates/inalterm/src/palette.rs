@@ -144,11 +144,22 @@ pub struct Palette {
 impl Palette {
     pub fn new(mode: Mode, source: Source, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder(mode)));
-        let subs = vec![cx.subscribe(&input, |this, _, ev: &InputEvent, cx| {
-            if matches!(ev, InputEvent::Change) {
+        let subs = vec![
+            cx.subscribe(&input, |this, _, ev: &InputEvent, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    this.search(cx);
+                }
+            }),
+            // opened before the shells were found: their rows come in when they are
+            cx.observe_global::<crate::shells::Shells>(|this, cx| {
+                if !matches!(this.mode, Mode::Commands | Mode::Shells) {
+                    return;
+                }
+                this.rows = (this.source)(this.mode, cx);
                 this.search(cx);
-            }
-        })];
+                cx.notify();
+            }),
+        ];
         input.update(cx, |i, cx| i.focus(window, cx));
         let animate = Theme::get(cx).animate();
         let mut clock = Clock::new();

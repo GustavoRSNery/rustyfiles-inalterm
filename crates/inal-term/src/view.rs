@@ -41,6 +41,8 @@ const BLINK_FADE: f32 = 0.16;
 const BLINK_OFF: f32 = 0.28;
 /// After this long without typing the cursor stops blinking (no frames for an idle window).
 const BLINK_IDLE: Duration = Duration::from_secs(20);
+/// Time between frames while the blink fades.
+const BLINK_FADE_STEP: Duration = Duration::from_millis(33);
 const SCROLLBAR_LINGER: Duration = Duration::from_millis(1100);
 
 /// Where the grid was drawn in the last frame, to map the mouse to cells.
@@ -696,15 +698,21 @@ impl TerminalView {
         let text_system = window.text_system().clone();
         let font_id = text_system.resolve_font(&font);
         let size_px = px(font_size);
-        let cell_w = text_system.advance(font_id, size_px, 'm').map(|s| s.width).unwrap_or(px(font_size * 0.6));
+        let cell_w = text_system
+            .advance(font_id, size_px, 'm')
+            .map(|s| s.width)
+            .ok()
+            // a font without a usable advance would make the grid endless
+            .filter(|w| f32::from(*w) >= 1.0)
+            .unwrap_or(px(font_size * 0.6));
         let line_h = px(((font_size * fonts.line_height * scale).round() / scale).max(1.0));
         let cell = size(cell_w, line_h);
         self.cell_px = ((f32::from(cell_w) * scale).round() as u16, (f32::from(line_h) * scale).round() as u16);
 
         let inner_w = (f32::from(bounds.size.width) - 2.0 * PAD_X).max(0.0);
         let inner_h = (f32::from(bounds.size.height) - 2.0 * PAD_Y).max(0.0);
-        let cols = ((inner_w / f32::from(cell_w)).floor() as usize).max(2);
-        let rows = ((inner_h / f32::from(line_h)).floor() as usize).max(1);
+        let cols = ((inner_w / f32::from(cell_w)).floor() as usize).clamp(2, 2000);
+        let rows = ((inner_h / f32::from(line_h)).floor() as usize).clamp(1, 1000);
         let grid = GridSize { cols, rows };
 
         if self.engine.is_none() && self.exited.is_none() && self.spawn_error.is_none() {
@@ -934,15 +942,18 @@ impl TerminalView {
             let alpha = if blinking {
                 let (a, next) = blink_alpha(idle.as_secs_f32());
                 match next {
-                    None => needs_frame = true,
+                    // fading: about 30 frames a second is smooth for an opacity change and half what the display asks
+                    None => wake = Some(now_i + BLINK_FADE_STEP),
                     Some(after) => wake = Some(now_i + Duration::from_secs_f32(after)),
                 }
                 a
             } else {
                 1.0
             };
-            if blinking && idle + Duration::from_secs(2) >= BLINK_IDLE {
-                wake = Some(self.blink_epoch + BLINK_IDLE);
+            if blinking {
+                // the blink ends after a while without typing: one more frame then, shown solid
+                let end = self.blink_epoch + BLINK_IDLE;
+                wake = Some(wake.map_or(end, |w| w.min(end)));
             }
             let kind = match (focused, rc.shape) {
                 (false, _) => CursorKind::Hollow,

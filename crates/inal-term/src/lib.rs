@@ -22,6 +22,8 @@ mod mouse;
 mod osc;
 mod shells;
 mod view;
+#[cfg(test)]
+mod vt_tests;
 
 use std::path::PathBuf;
 
