@@ -26,7 +26,7 @@ use crate::engine::{Engine, EngineEvent, GridSize, Launch};
 use crate::layout::{self, GridLayout};
 use crate::links::{self, Candidate};
 use crate::shells::{ShellProfile, launch_command, pick_shell};
-use crate::{SpawnOptions, TerminalEvent, actions, keys, mouse};
+use crate::{Activity, SpawnOptions, TerminalEvent, actions, keys, mouse};
 
 /// Space between the view's edge and the grid.
 pub(crate) const PAD_X: f32 = 12.0;
@@ -150,6 +150,12 @@ pub struct TerminalView {
     marked_text: Option<String>,
     /// Keys whose press went to the program: only their releases are sent.
     keys_down: Vec<String>,
+    /// OSC 7501 records.
+    status: crate::status::Store,
+    /// When a `done`/`error` status was first looked at (it fades from then).
+    status_seen: Option<Instant>,
+    /// A bell or notification not looked at yet.
+    attention: Option<Instant>,
     find: Option<FindState>,
     find_gen: u64,
 
@@ -269,6 +275,9 @@ impl TerminalView {
             hover_cache: None,
             marked_text: None,
             keys_down: Vec::new(),
+            status: Default::default(),
+            status_seen: None,
+            attention: None,
             find: None,
             find_gen: 0,
             _subs: subs,
@@ -398,6 +407,39 @@ impl TerminalView {
     }
 
     /// The shell ended: `Some(code)` (the code when known). The view then offers a restart.
+    /// What the tab shows about the program: its OSC 7501 status, else an unseen bell or notification.
+    pub fn activity(&self) -> Option<Activity> {
+        use crate::status::State;
+        const FADE: f32 = 1.2;
+        let fade = || self.status_seen.map_or(1.0, |t| 1.0 - t.elapsed().as_secs_f32() / FADE);
+        let from_status = self.status.summary().and_then(|r| match r.state {
+            State::Working => Some(Activity::Working(r.progress)),
+            State::Blocked => Some(Activity::Waiting),
+            State::Done => Some(Activity::Done { fade: fade() }).filter(|_| fade() > 0.0),
+            State::Error => Some(Activity::Error { fade: fade() }).filter(|_| fade() > 0.0),
+            State::Idle => None,
+        });
+        from_status.or(self.attention.map(|since| Activity::Attention { since }))
+    }
+
+    /// Marks the terminal as wanting a look (the app calls this for a bell or notification in a tab not in view).
+    pub fn set_attention(&mut self, cx: &mut Context<Self>) {
+        self.attention = Some(Instant::now());
+        cx.notify();
+    }
+
+    /// The tab was looked at: its mark goes, a finished status starts fading.
+    pub fn mark_seen(&mut self, cx: &mut Context<Self>) {
+        let finished = self.status.summary().is_some_and(|r| matches!(r.state, crate::status::State::Done | crate::status::State::Error));
+        if self.attention.take().is_some() || finished && self.status_seen.is_none() {
+            if finished && self.status_seen.is_none() {
+                self.status_seen = Some(Instant::now());
+            }
+            cx.emit(TerminalEvent::StatusChanged);
+            cx.notify();
+        }
+    }
+
     pub fn exited(&self) -> Option<Option<i32>> {
         self.exited
     }
@@ -534,8 +576,18 @@ impl TerminalView {
                     cx.emit(TerminalEvent::CwdChanged(path));
                 }
             }
-            // handled with the tab marks (step 6)
-            EngineEvent::Notify { .. } | EngineEvent::Status(_) | EngineEvent::Prompt => {}
+            EngineEvent::Notify { title, body } => cx.emit(TerminalEvent::Notify { title, body }),
+            EngineEvent::Status(report) => {
+                self.status.apply(report);
+                self.status_seen = None;
+                cx.emit(TerminalEvent::StatusChanged);
+            }
+            EngineEvent::Prompt => {
+                if self.status.summary().is_some_and(|r| matches!(r.state, crate::status::State::Working | crate::status::State::Blocked)) {
+                    self.status.expire();
+                    cx.emit(TerminalEvent::StatusChanged);
+                }
+            }
             EngineEvent::Term(event) => match event {
                 Event::Wakeup | Event::MouseCursorDirty | Event::CursorBlinkingChange => self.content_gen += 1,
                 Event::Title(title) => {
@@ -580,11 +632,13 @@ impl TerminalView {
                 }
                 Event::ChildExit(status) => {
                     self.exited = Some(status.code());
+                    self.status.expire();
                 }
                 Event::Exit => {
                     if self.exited.is_none() {
                         self.exited = Some(None);
                     }
+                    self.status.expire();
                 }
             },
         }
@@ -658,7 +712,9 @@ impl TerminalView {
             }
         }
         self.blink_epoch = Instant::now();
-        if !focused {
+        if focused {
+            self.mark_seen(cx);
+        } else {
             self.ctrl_held = false;
             self.hover = None;
         }

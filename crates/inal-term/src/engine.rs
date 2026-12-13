@@ -69,6 +69,11 @@ impl EventListener for Listener {
     }
 }
 
+/// The answer to XTVERSION (`CSI > q`): `DCS > | name version ST`.
+pub fn xtversion() -> String {
+    format!("\x1bP>|inalterm {}\x1b\\", env!("CARGO_PKG_VERSION"))
+}
+
 /// The terminal's options: scrollback, cursor, the kitty keyboard protocol on, OSC 52 copy only (never read).
 pub fn config(scrollback: usize, cursor: CursorStyle) -> Config {
     Config { scrolling_history: scrollback, default_cursor_style: cursor, kitty_keyboard: true, osc52: Osc52::OnlyCopy, ..Config::default() }
@@ -291,7 +296,7 @@ mod win {
     }
 
     /// Writes the replies the parser asked for, in order (a DA1 answer after the colour answer before it).
-    fn send_replies(term: &Term<Listener>, shared: &Shared, input: &Sender<Cow<'static, [u8]>>) {
+    pub(super) fn send_replies(term: &Term<Listener>, shared: &Shared, input: &Sender<Cow<'static, [u8]>>) {
         let replies = std::mem::take(&mut *shared.replies.lock().unwrap());
         if replies.is_empty() {
             return;
@@ -379,7 +384,7 @@ mod win {
                         Found::Win32Input(on) => shared.win32_input.store(on, std::sync::atomic::Ordering::Relaxed),
                         // answered before the parser's replies of this chunk: a program sends these before its DA1
                         Found::XtVersion => {
-                            let _ = input.send(Cow::Owned(format!("\x1bP>|inalterm {}\x1b\\", env!("CARGO_PKG_VERSION")).into_bytes()));
+                            let _ = input.send(Cow::Owned(super::xtversion().into_bytes()));
                         }
                         Found::StatusQuery => {
                             let _ = input.send(Cow::Borrowed(crate::status::QUERY_REPLY.as_bytes()));
@@ -680,6 +685,39 @@ mod tests {
         }
         pump(&engine, 15000, &mut ended);
         println!("{}", grid_text(&engine, 100, 30).lines().map(str::trim_end).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n"));
+    }
+
+    /// Queries a TUI sends at start get the theme's colours and sane identities, in the order asked.
+    #[test]
+    fn query_replies() {
+        use super::{Listener, Shared, config};
+        use alacritty_terminal::term::Term;
+        use alacritty_terminal::vte::ansi::Processor;
+        use std::sync::{Arc, Mutex};
+        let theme = test_theme();
+        let shared = Arc::new(Shared { theme: Mutex::new(Some(theme)), cell_px: Mutex::new((9, 18)), ..Default::default() });
+        let (tx, _rx) = futures::channel::mpsc::unbounded();
+        let listener = Listener(tx, Some(shared.clone()));
+        let mut term = Term::new(config(100, Default::default()), &GridSize { cols: 80, rows: 24 }, listener);
+        let mut parser: Processor = Processor::new();
+        parser.advance(&mut term, b"\x1b]11;?\x1b\\\x1b]10;?\x07\x1b]12;?\x07\x1b[?2026$p\x1b[?u\x1b[14t\x1b[>c\x1b[c");
+        let (in_tx, in_rx) = std::sync::mpsc::channel();
+        super::win::send_replies(&term, &shared, &in_tx);
+        let got: Vec<String> = in_rx.try_iter().map(|b| String::from_utf8(b.into_owned()).unwrap()).collect();
+        let hex = |c: gpui_kit::Hsla| {
+            let c = crate::colors::hsla_to_rgb(c);
+            format!("rgb:{0:02x}{0:02x}/{1:02x}{1:02x}/{2:02x}{2:02x}", c.r, c.g, c.b)
+        };
+        assert_eq!(got[0], format!("\x1b]11;{}\x1b\\", hex(theme.background)), "background, terminator kept");
+        assert_eq!(got[1], format!("\x1b]10;{}\x07", hex(theme.foreground)));
+        assert_eq!(got[2], format!("\x1b]12;{}\x07", hex(theme.cursor)));
+        assert_eq!(got[3], "\x1b[?2026;2$y", "synchronized output: supported");
+        assert_eq!(got[4], "\x1b[?0u", "kitty keyboard flags");
+        assert_eq!(got[5], "\x1b[4;432;720t", "text area in pixels");
+        assert!(got[6].starts_with("\x1b[>0;") && got[6].ends_with(";1c"), "DA2: {:?}", got[6]);
+        assert_eq!(got[7], "\x1b[?6c", "DA1 last, as asked");
+        assert_eq!(super::xtversion(), format!("\x1bP>|inalterm {}\x1b\\", env!("CARGO_PKG_VERSION")));
+        assert_eq!(crate::status::QUERY_REPLY, "\x1b]7501;?\x1b\\");
     }
 
     #[test]

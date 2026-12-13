@@ -167,10 +167,6 @@ impl Store {
         self.records.retain(|_, (r, _)| !matches!(r.state, State::Working | State::Blocked));
     }
 
-    pub fn reset(&mut self) {
-        self.records.clear();
-    }
-
     /// What the tab shows: the most pressing record (blocked, then working, error, done, idle), the newest of a kind.
     pub fn summary(&self) -> Option<&Record> {
         self.records.values().max_by_key(|(r, t)| (r.state, *t)).map(|(r, _)| r)

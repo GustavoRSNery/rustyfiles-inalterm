@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::*;
-use inal_panes::PaneItem;
-use inal_term::TerminalView;
+use inal_panes::{PaneItem, TabBadge};
+use inal_term::{Activity, TerminalView};
 use inal_tree::{DraggedPath, ShellKind, quote_path, wsl_path};
 use inal_ui::Theme;
 
@@ -74,6 +74,16 @@ impl TerminalItem {
 impl PaneItem for TerminalItem {
     fn view(&self) -> AnyView {
         self.host.clone().into()
+    }
+
+    fn badge(&self, cx: &App) -> Option<TabBadge> {
+        Some(match self.term(cx).read(cx).activity()? {
+            Activity::Working(p) => TabBadge::Working(p),
+            Activity::Waiting => TabBadge::Waiting,
+            Activity::Done { fade } => TabBadge::Done(fade),
+            Activity::Error { fade } => TabBadge::Error(fade),
+            Activity::Attention { since } => TabBadge::Attention(since),
+        })
     }
 
     fn title(&self, cx: &App) -> SharedString {

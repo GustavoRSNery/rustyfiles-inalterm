@@ -12,6 +12,11 @@ rustyfiles: its own title bar, the same palette and accent, and rustyfiles' Hype
   outside ConPTY. Replies to queries (DA1, DECRQM, colours, kitty flags, XTVERSION) go straight back from the PTY
   thread. Text is drawn as shaped runs,
   never an element per cell; an idle window asks for no frames.
+- **Agent CLIs**: a tab shows its program's OSC 7501 status (a spinner while working, an accent dot while it waits
+  for you, a check that fades once seen); a bell or an OSC 9 / OSC 777 notification from a tab not in view marks it
+  with a dot that pulses once, and the taskbar button flashes while inalterm is in the background. Ctrl+V with an image
+  on the clipboard pastes the path of a PNG made from it (Alt+V goes to the program untouched); copied files paste as
+  their paths.
 - **Shells**: PowerShell 7, Windows PowerShell, cmd, Git Bash, Nushell and every WSL distribution, found on a
   background thread. Each shell reports its folder (OSC 7 / 9;9) so new tabs, splits and the file tree follow it.
   Like Windows Terminal, every shell starts with a fresh environment (the user's current variables from the registry,

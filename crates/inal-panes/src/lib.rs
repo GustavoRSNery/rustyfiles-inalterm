@@ -53,6 +53,111 @@ pub trait PaneItem: 'static {
     fn persist_id(&self, _cx: &App) -> Option<String> {
         None
     }
+    /// A mark in place of the tab's icon (a program working, waiting, done, or a bell not seen yet).
+    fn badge(&self, _cx: &App) -> Option<TabBadge> {
+        None
+    }
+}
+
+/// What a tab's mark shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TabBadge {
+    /// A spinner; with a progress (0..=100), an arc that fills.
+    Working(Option<u8>),
+    /// An accent dot: the program waits for the user.
+    Waiting,
+    /// A check, at `opacity` (it fades once seen).
+    Done(f32),
+    /// A red dot, at `opacity`.
+    Error(f32),
+    /// A dot that pulses once, `since` then.
+    Attention(std::time::Instant),
+}
+
+impl TabBadge {
+    /// Whether it moves by itself (and needs frames).
+    fn animating(&self) -> bool {
+        match self {
+            TabBadge::Done(o) | TabBadge::Error(o) => *o < 1.0,
+            TabBadge::Attention(since) => since.elapsed().as_secs_f32() < PULSE,
+            _ => false,
+        }
+    }
+
+    fn element(self, accent: Hsla, danger: Hsla, success: Hsla, muted: Hsla) -> AnyElement {
+        let slot = || div().size(px(14.)).flex_none().flex().items_center().justify_center();
+        match self {
+            TabBadge::Working(progress) => {
+                let turn = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f32()).unwrap_or(0.0) * 1.25;
+                slot()
+                    .child(
+                        canvas(
+                            |_, _, _| {},
+                            move |b, _, window, _| {
+                                let c = b.center();
+                                let r = px(5.0);
+                                let (start, sweep) = match progress {
+                                    Some(p) => (-std::f32::consts::FRAC_PI_2, (p.min(100) as f32 / 100.0).max(0.04) * std::f32::consts::TAU),
+                                    None => (turn.fract() * std::f32::consts::TAU, std::f32::consts::TAU * 0.7),
+                                };
+                                // the track, then the arc
+                                if progress.is_some() {
+                                    window.paint_path(arc(c, r, 0.0, std::f32::consts::TAU), Hsla { a: 0.25, ..muted });
+                                }
+                                window.paint_path(arc(c, r, start, sweep), accent);
+                            },
+                        )
+                        .size(px(14.)),
+                    )
+                    .into_any_element()
+            }
+            TabBadge::Waiting => slot()
+                .child(
+                    div()
+                        .size(px(12.))
+                        .rounded_full()
+                        .bg(Hsla { a: 0.22, ..accent })
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(div().size(px(6.)).rounded_full().bg(accent)),
+                )
+                .into_any_element(),
+            TabBadge::Done(o) => slot().opacity(o.clamp(0.0, 1.0)).child(icon(IconName::Check, px(13.), success)).into_any_element(),
+            TabBadge::Error(o) => slot().opacity(o.clamp(0.0, 1.0)).child(div().size(px(7.)).rounded_full().bg(danger)).into_any_element(),
+            TabBadge::Attention(since) => {
+                // one pulse: the dot swells and settles
+                let t = (since.elapsed().as_secs_f32() / PULSE).min(1.0);
+                let swell = (t * std::f32::consts::PI).sin();
+                let d = 7.0 + 4.0 * swell;
+                slot()
+                    .child(div().size(px(d)).rounded_full().bg(Hsla { a: 1.0 - 0.35 * swell, ..accent }))
+                    .into_any_element()
+            }
+        }
+    }
+}
+
+/// The finished check's colour.
+const DONE_GREEN: Hsla = Hsla { h: 145.0 / 360.0, s: 0.55, l: 0.52, a: 1.0 };
+
+/// The attention dot's one pulse, in seconds.
+const PULSE: f32 = 0.6;
+
+/// A stroked arc of radius `r` around `c`, from `start` sweeping `sweep` radians (clockwise on screen).
+fn arc(c: Point<Pixels>, r: Pixels, start: f32, sweep: f32) -> Path<Pixels> {
+    let mut b = PathBuilder::stroke(px(1.6));
+    let steps = ((sweep.abs() / 0.25).ceil() as usize).max(2);
+    for i in 0..=steps {
+        let a = start + sweep * i as f32 / steps as f32;
+        let p = point(c.x + r * a.cos(), c.y + r * a.sin());
+        if i == 0 {
+            b.move_to(p);
+        } else {
+            b.line_to(p);
+        }
+    }
+    b.build().unwrap_or_else(|_| Path::new(c))
 }
 
 /// An item's id within its `PaneGroup`.
@@ -142,6 +247,7 @@ struct Tab {
     item: Option<Box<dyn PaneItem>>,
     title: SharedString,
     icon: Option<SharedString>,
+    badge: Option<TabBadge>,
     /// Width in the bar at the last render (a closing tab folds from it).
     fit_w: f32,
     /// Offset after a reorder, springing back to 0.
@@ -158,6 +264,7 @@ impl Tab {
             id,
             title: item.title(cx),
             icon: item.icon(cx),
+            badge: None,
             item: Some(item),
             fit_w: 0.0,
             slide: Motion::at(springs::SNAPPY, 0.0),
@@ -256,6 +363,8 @@ pub(crate) struct DividerDrag {
 }
 
 pub struct PaneGroup {
+    /// Repaints a working tab's spinner a few times a second (not every frame).
+    badge_tick: Option<Task<()>>,
     tree: Tree,
     /// Every pane in the tree, closing ones too.
     panes: Vec<Pane>,
@@ -314,6 +423,7 @@ impl PaneGroup {
             glow_key: None,
             glow: m(springs::SNAPPY),
             hide_single_tab_bar: false,
+            badge_tick: None,
             widths: HashMap::new(),
             _subs: subs,
         }
@@ -1077,6 +1187,10 @@ impl PaneGroup {
             .into_any_element()
     }
 
+    fn any_spinner(&self) -> bool {
+        self.panes.iter().flat_map(|p| p.tabs.iter()).any(|t| matches!(t.badge, Some(TabBadge::Working(None))))
+    }
+
     fn render_tab_bar(
         &mut self,
         idx: usize,
@@ -1094,7 +1208,31 @@ impl PaneGroup {
             if let Some(item) = &t.item {
                 t.title = item.title(cx);
                 t.icon = item.icon(cx);
+                t.badge = item.badge(cx);
             }
+        }
+        if self.panes[idx].tabs.iter().any(|t| t.badge.is_some_and(|b| b.animating())) {
+            window.request_animation_frame();
+        }
+        if self.badge_tick.is_none() && self.any_spinner() {
+            // ten steps a second: a spinner needs no more, and every frame would repaint the whole window
+            self.badge_tick = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
+                    let go = this.update(cx, |this, cx| {
+                        let spin = this.any_spinner();
+                        if spin {
+                            cx.notify();
+                        } else {
+                            this.badge_tick = None;
+                        }
+                        spin
+                    });
+                    if !matches!(go, Ok(true)) {
+                        break;
+                    }
+                }
+            }));
         }
         let natural: Vec<f32> = self.panes[idx]
             .tabs
@@ -1102,7 +1240,7 @@ impl PaneGroup {
             .map(|t| {
                 let text = measure(&mut self.widths, &t.title, window, cx);
                 // padding 10 + 4, icon 14, close 18, two gaps of 6, and a little air
-                (text.ceil() + if t.icon.is_some() { 64.0 } else { 44.0 }).clamp(TAB_MIN, TAB_MAX)
+                (text.ceil() + if t.icon.is_some() || t.badge.is_some() { 64.0 } else { 44.0 }).clamp(TAB_MIN, TAB_MAX)
             })
             .collect();
 
@@ -1263,8 +1401,11 @@ impl PaneGroup {
                 .text_color(fg)
                 .opacity(if dragging == Some(t.id) { 0.35 } else { op })
                 .when(!selected && !ghost, |d| d.hover(move |s| s.bg(p.hover)))
-                .when_some(t.icon.clone(), |d, path| {
-                    d.child(svg().path(path).size(px(14.)).flex_none().text_color(icon_color))
+                .when_some(t.badge, |d, b| d.child(b.element(p.accent, p.danger, DONE_GREEN, p.text_secondary)))
+                .when(t.badge.is_none(), |d| {
+                    d.when_some(t.icon.clone(), |d, path| {
+                        d.child(svg().path(path).size(px(14.)).flex_none().text_color(icon_color))
+                    })
                 })
                 .child(div().flex_1().min_w_0().truncate().child(t.title.clone()));
             if t.live() {

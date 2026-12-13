@@ -35,6 +35,7 @@ use std::path::PathBuf;
 
 pub use shells::{ShellProfile, detect_shells, pick_shell};
 pub use view::TerminalView;
+pub use clip::paste_dir;
 
 /// Terminal actions, for the command palette and key bindings ("Terminal" key context). The usual keys (ctrl-shift-c,
 /// ctrl-v, ctrl-shift-f, shift-pageup...) work without binding these.
@@ -82,6 +83,25 @@ pub enum TerminalEvent {
     /// The shell ended, with its exit code when known.
     Exited(Option<i32>),
     Bell,
+    /// A program asked for a desktop notification (OSC 9 / OSC 777).
+    Notify { title: String, body: String },
+    /// The program's status (OSC 7501) changed: see `TerminalView::activity`.
+    StatusChanged,
     /// The user ctrl-clicked a path in the output.
     OpenPath(PathBuf),
+}
+
+/// What a terminal's tab shows about the program in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Activity {
+    /// OSC 7501 `working` (with its progress when it gave one).
+    Working(Option<u8>),
+    /// OSC 7501 `blocked`: waiting for the user.
+    Waiting,
+    /// OSC 7501 `done`; `fade` goes from 1 to 0 once the terminal was looked at.
+    Done { fade: f32 },
+    /// OSC 7501 `error`, fading as `Done` does.
+    Error { fade: f32 },
+    /// A bell or a notification came while the tab was not looked at (`since`: when, for a pulse).
+    Attention { since: std::time::Instant },
 }

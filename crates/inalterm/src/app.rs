@@ -73,6 +73,8 @@ pub struct Workspace {
     applied: Option<(bool, WindowBackgroundAppearance)>,
     /// The HyperGlass look last handed to the engine (rustyfiles' hg_* settings).
     glass_look: Option<([u8; 5], bool)>,
+    /// When the taskbar button was last flashed for a terminal (at most every few seconds).
+    last_flash: Option<Instant>,
     save_task: Option<Task<()>>,
     focus_handle: FocusHandle,
     _subs: Vec<Subscription>,
@@ -138,6 +140,14 @@ impl Workspace {
         let mut subs = Vec::new();
         subs.push(cx.subscribe_in(&panes, window, Self::on_panes));
         subs.push(cx.subscribe_in(&tree, window, Self::on_tree));
+        // coming back to the window is looking at its active terminal
+        subs.push(cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active()
+                && let Some(t) = this.active_terminal(cx)
+            {
+                t.update(cx, |t, cx| t.mark_seen(cx));
+            }
+        }));
         subs.push(cx.observe_global_in::<Theme>(window, |this, window, cx| {
             this.sync_backdrop(window, cx);
             cx.notify();
@@ -188,6 +198,7 @@ impl Workspace {
             glass: Glass::default(),
             applied: None,
             glass_look: None,
+            last_flash: None,
             save_task: None,
             focus_handle: cx.focus_handle(),
             _subs: subs,
@@ -400,7 +411,25 @@ impl Workspace {
                 cx.notify();
             }
             TerminalEvent::Exited(_) => cx.notify(),
-            TerminalEvent::Bell => {}
+            TerminalEvent::Bell | TerminalEvent::Notify { .. } => {
+                let window_active = window.is_window_active();
+                if !(is_active && window_active) {
+                    term.update(cx, |t, cx| t.set_attention(cx));
+                }
+                if !window_active {
+                    self.flash(window);
+                }
+                cx.notify();
+            }
+            TerminalEvent::StatusChanged => {
+                // a program that waits for the user or finished while the window is elsewhere
+                use inal_term::Activity;
+                let wants_look = matches!(term.read(cx).activity(), Some(Activity::Waiting | Activity::Done { fade: 1.0 } | Activity::Error { fade: 1.0 }));
+                if wants_look && !window.is_window_active() {
+                    self.flash(window);
+                }
+                cx.notify();
+            }
             TerminalEvent::OpenPath(p) => self.open_file(p, cx),
         }
     }
@@ -1411,6 +1440,37 @@ impl Workspace {
         let handle = t.read(cx).focus_handle(cx);
         handle.focus(window, cx);
         t.update(cx, f);
+    }
+}
+
+impl Workspace {
+    /// Flashes the taskbar button until the window comes to the front (rate-limited: a chatty program does not keep
+    /// it blinking anew).
+    fn flash(&mut self, window: &Window) {
+        if self.last_flash.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
+            return;
+        }
+        self.last_flash = Some(Instant::now());
+        #[cfg(windows)]
+        {
+            use windows::Win32::Foundation::HWND;
+            use windows::Win32::UI::WindowsAndMessaging::{FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO, FlashWindowEx};
+            let hwnd = hwnd_of(window);
+            if hwnd != 0 {
+                let info = FLASHWINFO {
+                    cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
+                    hwnd: HWND(hwnd as *mut _),
+                    dwFlags: FLASHW_TRAY | FLASHW_TIMERNOFG,
+                    uCount: 0,
+                    dwTimeout: 0,
+                };
+                unsafe {
+                    let _ = FlashWindowEx(&info);
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = window;
     }
 }
 
