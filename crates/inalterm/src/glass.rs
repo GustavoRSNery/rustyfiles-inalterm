@@ -28,7 +28,7 @@ pub struct Glass {
 
 #[cfg(all(windows, feature = "hyperglass"))]
 mod engine {
-    pub use rf_glass::{GlassState, attach, detach, set_dark, set_freezable, state};
+    pub use rf_glass::{GlassState, LookParams, attach, detach, set_dark, set_freeze_when_behind, set_freezable, set_look, state};
 }
 
 impl Glass {
@@ -55,6 +55,24 @@ impl Glass {
 
     pub fn generation(&self) -> u32 {
         self.generation
+    }
+
+    /// rustyfiles' HyperGlass look (frost, tint, refraction, saturation) and its "freeze when behind" switch, for every
+    /// glass of this process. Cheap; call it whenever rustyfiles' settings may have changed.
+    pub fn set_look(hg: [u8; 5], freeze_behind: bool) {
+        #[cfg(all(windows, feature = "hyperglass"))]
+        {
+            let params = engine::LookParams {
+                frost: f32::from(hg[0]),
+                tint: f32::from(hg[1]),
+                refraction: f32::from(hg[2]),
+                saturation: f32::from(hg[3]),
+            };
+            engine::set_look(params);
+            engine::set_freeze_when_behind(freeze_behind);
+        }
+        #[cfg(not(all(windows, feature = "hyperglass")))]
+        let _ = (hg, freeze_behind);
     }
 
     /// Gives the window glass. False when it can't even start (the reason is in `failure()`).

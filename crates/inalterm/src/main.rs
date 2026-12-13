@@ -24,10 +24,10 @@ use inal_ui::look::{self, ThemePref};
 pub static LANG_ARG: OnceLock<Option<String>> = OnceLock::new();
 
 const FONTS: [&[u8]; 4] = [
-    include_bytes!("../assets/fonts/InalSans-Regular.otf"),
-    include_bytes!("../assets/fonts/InalSans-Medium.otf"),
-    include_bytes!("../assets/fonts/InalSans-SemiBold.otf"),
-    include_bytes!("../assets/fonts/InalSans-Bold.otf"),
+    include_bytes!("../assets/fonts/InalSans-Regular.ttf"),
+    include_bytes!("../assets/fonts/InalSans-Medium.ttf"),
+    include_bytes!("../assets/fonts/InalSans-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/InalSans-Bold.ttf"),
 ];
 
 /// gpui-kit's icon catalogue plus inalterm's own logo (`inalterm/icon.svg`, `inalterm/wordmark.svg`).

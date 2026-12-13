@@ -103,7 +103,7 @@ impl ThemePref {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RfLook {
     pub theme: ThemePref,
     /// The user's own accent as 0xRRGGBB; `None` means Windows' accent.
@@ -111,6 +111,27 @@ pub struct RfLook {
     pub backdrop: Backdrop,
     pub theme_folder: Option<String>,
     pub animations: Animations,
+    /// Settings › Appearance › HyperGlass: frost, tint, refraction, saturation, surface wash (each 0..=100).
+    pub hg: [u8; 5],
+    /// Settings › HyperGlass › "freeze when behind".
+    pub hg_freeze_behind: bool,
+}
+
+/// rustyfiles' HyperGlass defaults (`settings::HG_DEFAULT`): frost, tint, refraction, saturation, surface.
+pub const HG_DEFAULT: [u8; 5] = [52, 50, 67, 62, 50];
+
+impl Default for RfLook {
+    fn default() -> Self {
+        Self {
+            theme: ThemePref::default(),
+            accent: None,
+            backdrop: Backdrop::default(),
+            theme_folder: None,
+            animations: Animations::default(),
+            hg: HG_DEFAULT,
+            hg_freeze_behind: false,
+        }
+    }
 }
 
 /// Reads the keys one by one instead of deserializing the whole file: a newer rustyfiles may write a value inalterm
@@ -121,7 +142,16 @@ pub fn parse_settings(text: &str) -> Result<RfLook, String> {
     let theme = str_of("theme").map_or(ThemePref::System, ThemePref::from_setting);
     let backdrop = str_of("backdrop").and_then(Backdrop::parse).unwrap_or_default();
     let animations = str_of("animations").and_then(Animations::parse).unwrap_or_default();
+    let mut hg = HG_DEFAULT;
+    for (slot, key) in hg.iter_mut().zip(["hg_frost", "hg_tint", "hg_refraction", "hg_saturation", "hg_surface"]) {
+        if let Some(v) = table.get(key).and_then(|v| v.as_integer()) {
+            *slot = v.clamp(0, 100) as u8;
+        }
+    }
+    let hg_freeze_behind = table.get("hg_freeze_behind").and_then(|v| v.as_bool()).unwrap_or(false);
     Ok(RfLook {
+        hg,
+        hg_freeze_behind,
         animations,
         theme,
         accent: str_of("accent_color").and_then(parse_hex),

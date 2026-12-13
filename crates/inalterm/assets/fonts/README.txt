@@ -1,4 +1,5 @@
 Inal Sans is Cal Sans UI 1.500 (UI optical size; https://github.com/calcom/sans-ui, SIL OFL 1.1) by Mark Davis,
-renamed so it never clashes with an installed Cal Sans UI. Outlines and spacing are unchanged.
-The tighter wordmark (a quarter of the space width, 54/1000 em) is drawn from assets/wordmark.svg, not from a font.
+renamed so it never clashes with an installed Cal Sans UI, converted to TrueType outlines and hinted with
+ttfautohint (x-height rounded up to whole pixels below 14 ppem) so small UI text renders evenly on Windows.
+Outlines and spacing are otherwise unchanged. The tighter wordmark is drawn from assets/wordmark.svg.
 OFL.txt is the original licence. Modified Versions under the OFL keep the OFL.

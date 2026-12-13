@@ -71,6 +71,8 @@ pub struct Workspace {
     glass: Glass,
     /// The backdrop last put on the window: (HyperGlass wanted, material).
     applied: Option<(bool, WindowBackgroundAppearance)>,
+    /// The HyperGlass look last handed to the engine (rustyfiles' hg_* settings).
+    glass_look: Option<([u8; 5], bool)>,
     save_task: Option<Task<()>>,
     focus_handle: FocusHandle,
     _subs: Vec<Subscription>,
@@ -185,6 +187,7 @@ impl Workspace {
             resizing_sidebar: false,
             glass: Glass::default(),
             applied: None,
+            glass_look: None,
             save_task: None,
             focus_handle: cx.focus_handle(),
             _subs: subs,
@@ -640,6 +643,12 @@ impl Workspace {
         let theme = Theme::get(cx);
         let (look, dark) = (theme.look, theme.look.palette.dark);
         let want_glass = look.glass && Glass::AVAILABLE;
+        let (hg, freeze) = (theme.sources.rf.hg, theme.sources.rf.hg_freeze_behind);
+        if want_glass && self.glass_look != Some((hg, freeze)) {
+            // the glass looks as it does in rustyfiles (its Settings › HyperGlass)
+            self.glass_look = Some((hg, freeze));
+            Glass::set_look(hg, freeze);
+        }
         let key = (want_glass, look.material);
         if self.applied != Some(key) {
             if self.applied.is_some_and(|(g, _)| g != want_glass) {

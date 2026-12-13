@@ -98,13 +98,25 @@ pub struct Fonts {
     pub line_height: f32,
 }
 
-/// The alpha of `window_bg` and `content_bg` over HyperGlass: rustyfiles' veil at its default surface wash (50).
-pub fn glass_washes(dark: bool) -> (f32, f32) {
-    if dark { (0.18, 0.22) } else { (0.20, 0.35) }
+/// The alpha of `window_bg` and `content_bg` over HyperGlass for rustyfiles' "surface wash" (0..=100), as its
+/// `theme::glass_washes`: 50 is dark 0.18 / 0.22, light 0.20 / 0.35; 0 no veil; 100 the strength made for Mica.
+pub fn glass_washes(dark: bool, surface: u8) -> (f32, f32) {
+    let ((w50, c50), (w100, c100)) = if dark { ((0.18, 0.22), (0.40, 0.45)) } else { ((0.20, 0.35), (0.30, 0.50)) };
+    let v = f32::from(surface.min(100));
+    let lerp = |a: f32, b: f32, t: f32| a * (1.0 - t) + b * t;
+    if v <= 50.0 {
+        let t = v / 50.0;
+        (lerp(0.0, w50, t), lerp(0.0, c50, t))
+    } else {
+        let t = (v - 50.0) / 50.0;
+        (lerp(w50, w100, t), lerp(c50, c100, t))
+    }
 }
 
-/// The alpha of bars over HyperGlass (rustyfiles' `glass_bar_wash` at 50): readable whatever is behind the glass.
-pub const GLASS_BAR_WASH: f32 = 0.55;
+/// The alpha of bars over HyperGlass (rustyfiles' `glass_bar_wash`): never thin, so bar text stays readable.
+pub fn glass_bar_wash(surface: u8) -> f32 {
+    0.40 + 0.30 * f32::from(surface.min(100)) / 100.0
+}
 
 /// The default UI font family. An app that does not embed it gets the system's fallback font.
 pub const UI_FONT: &str = "Inal Sans";
@@ -216,13 +228,14 @@ impl Theme {
         if self.glass_shown && look.palette.window_bg != hex(0x000000) {
             // Over HyperGlass the washes are the veil, at rustyfiles' strength (its HyperGlass "surface wash" default):
             // the strength made for Mica would hide most of the live screen. Bars stay readable.
+            let surface = self.sources.rf.hg[4];
             let p = &mut look.palette;
-            let (w, c) = glass_washes(p.dark);
+            let (w, c) = glass_washes(p.dark, surface);
             p.window_bg.a = w;
             p.content_bg.a = c;
             p.sidebar_bg.a = 0.0;
             p.titlebar_bg.a = 0.0;
-            p.bar_bg = Hsla { a: GLASS_BAR_WASH, ..p.card_bg };
+            p.bar_bg = Hsla { a: glass_bar_wash(surface), ..p.card_bg };
         }
         self.look = look;
         self.fonts = Fonts::from_settings(settings);
@@ -320,9 +333,14 @@ pub fn apply_kit(cx: &mut App) {
         // switching the mode loads gpui-kit's registered theme for it, so the colours go on in a second step
         KitTheme::change(mode, None, cx);
     }
-    KitTheme::global_mut(cx).font_family = fonts.ui_family.clone();
-    KitTheme::global_mut(cx).mono_font_family = fonts.mono_family.clone();
-    kit::apply_to_kit(&look, &mut KitTheme::global_mut(cx).colors);
+    // Through `update`, not `global_mut`: the kit keeps every colour twice (colors and tokens) and its Root paints the
+    // window from the tokens. An edit through `global_mut` left the registered theme's opaque background there, over
+    // HyperGlass and Mica.
+    KitTheme::update(cx, |kit| {
+        kit.font_family = fonts.ui_family.clone();
+        kit.mono_font_family = fonts.mono_family.clone();
+        kit::apply_to_kit(&look, &mut kit.colors);
+    });
 }
 
 /// Sets up the `Settings` and `Theme` globals from a first reading of the sources (`look::watch::read_now`), and keeps
