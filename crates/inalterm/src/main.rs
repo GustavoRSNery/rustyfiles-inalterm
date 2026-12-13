@@ -23,12 +23,11 @@ use inal_ui::look::{self, ThemePref};
 /// The `--lang` rustyfiles started us with (the language setting's "Automatic" falls back to it).
 pub static LANG_ARG: OnceLock<Option<String>> = OnceLock::new();
 
-const FONTS: [&[u8]; 5] = [
+const FONTS: [&[u8]; 4] = [
     include_bytes!("../assets/fonts/InalSans-Regular.otf"),
     include_bytes!("../assets/fonts/InalSans-Medium.otf"),
     include_bytes!("../assets/fonts/InalSans-SemiBold.otf"),
     include_bytes!("../assets/fonts/InalSans-Bold.otf"),
-    include_bytes!("../assets/fonts/InalSansGeo-Bold.otf"),
 ];
 
 /// gpui-kit's icon catalogue plus inalterm's own logo (`inalterm/icon.svg`, `inalterm/wordmark.svg`).
@@ -65,7 +64,7 @@ fn main() {
     };
 
     gpui_kit::application().with_assets(Assets).run(move |cx| {
-        // Inal Sans (the UI font) and Inal Sans Geo (the wordmark's), embedded so they need not be installed
+        // Inal Sans (Cal Sans UI, renamed), embedded so it need not be installed
         if let Err(e) = cx.text_system().add_fonts(FONTS.iter().map(|f| std::borrow::Cow::Borrowed(*f)).collect()) {
             log::warn!("embedded fonts: {e}");
         }

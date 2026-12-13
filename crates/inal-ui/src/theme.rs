@@ -108,8 +108,6 @@ pub const GLASS_BAR_WASH: f32 = 0.55;
 
 /// The default UI font family. An app that does not embed it gets the system's fallback font.
 pub const UI_FONT: &str = "Inal Sans";
-/// The logo's font (the wordmark is drawn from an SVG; this is for headings that echo it).
-pub const DISPLAY_FONT: &str = "Inal Sans Geo";
 
 impl Fonts {
     pub fn from_settings(s: &Settings) -> Self {
@@ -117,7 +115,7 @@ impl Fonts {
             ["Cascadia Mono", "Cascadia Code", "Consolas", "Courier New"].iter().map(|s| s.to_string()).collect();
         fallbacks.retain(|f| !f.eq_ignore_ascii_case(s.font_family.trim()));
         Self {
-            // Inal Sans: Cal Sans UI with tighter letter spacing, embedded by the app (main.rs)
+            // Inal Sans: Cal Sans UI (renamed), embedded by the app (main.rs)
             ui_family: if s.ui_font_family.trim().is_empty() {
                 UI_FONT.into()
             } else {

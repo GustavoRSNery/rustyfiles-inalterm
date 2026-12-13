@@ -84,6 +84,8 @@ impl RenderOnce for IconButton {
         let glyph = (f32::from(self.size) * 0.55).round();
         let mut el = div()
             .id(self.id)
+            // a hitbox of its own, so a title bar's drag area does not take the click
+            .occlude()
             .flex()
             .flex_none()
             .items_center()

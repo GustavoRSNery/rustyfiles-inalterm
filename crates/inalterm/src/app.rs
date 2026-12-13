@@ -743,6 +743,8 @@ impl Workspace {
             .child(
                 div()
                     .id("new-tab")
+                    // (a hitbox of its own: otherwise the title bar's drag area takes the click)
+                    .occlude()
                     .h_full()
                     .px(px(8.))
                     .flex()
@@ -763,6 +765,8 @@ impl Workspace {
             .child(
                 div()
                     .id("new-tab-menu")
+                    // (a hitbox of its own: otherwise the title bar's drag area takes the click)
+                    .occlude()
                     .h_full()
                     .w(px(22.))
                     .flex()
@@ -797,32 +801,46 @@ impl Workspace {
                 .gap(px(12.))
                 .pr(px(8.))
                 .child(
-                    // the logo is the file tree's button (Ctrl+B)
                     div()
-                        .id("logo")
                         .flex()
                         .flex_none()
                         .items_center()
-                        .gap(px(8.))
-                        .h(px(28.))
-                        .px(px(8.))
-                        .rounded(px(7.))
-                        .cursor_pointer()
-                        .when(sidebar_open, |d| d.bg(Hsla { a: p.hover.a * 0.6, ..p.hover }))
-                        .hover(move |s| s.bg(p.hover))
-                        .active(move |s| s.bg(p.pressed))
-                        .tooltip(|window, cx| {
-                            inal_ui::widgets::tooltip(t!("Show or hide the file tree").into(), Some(hints::TOGGLE_SIDEBAR.into()), window, cx)
-                        })
-                        .on_click(cx.listener(|this, _, window, cx| this.toggle_sidebar(window, cx)))
+                        .gap(px(6.))
                         .child(
-                            svg()
-                                .path(LOGO_ICON)
-                                .w(px(15.))
-                                .h(px(16.5))
+                            // the logo's mark is the file tree's button (Ctrl+B); the wordmark stays part of the drag area
+                            div()
+                                .id("logo")
+                                .occlude()
+                                .flex()
                                 .flex_none()
-                                .text_color(if sidebar_open { p.accent } else { p.text })
-                                .with_transformation(Transformation::rotate(radians(logo_turn as f32 * std::f32::consts::TAU))),
+                                .items_center()
+                                .justify_center()
+                                .size(px(28.))
+                                .rounded(px(7.))
+                                .cursor_pointer()
+                                .when(sidebar_open, |d| d.bg(Hsla { a: 0.14, ..p.accent }))
+                                .hover(move |s| s.bg(p.hover))
+                                .active(move |s| s.bg(p.pressed))
+                                .tooltip(|window, cx| {
+                                    inal_ui::widgets::tooltip(
+                                        t!("Show or hide the file tree").into(),
+                                        Some(hints::TOGGLE_SIDEBAR.into()),
+                                        window,
+                                        cx,
+                                    )
+                                })
+                                .on_click(cx.listener(|this, _, window, cx| this.toggle_sidebar(window, cx)))
+                                .child(
+                                    svg()
+                                        .path(LOGO_ICON)
+                                        .w(px(15.))
+                                        .h(px(16.5))
+                                        .flex_none()
+                                        .text_color(if sidebar_open { p.accent } else { p.text })
+                                        .with_transformation(Transformation::rotate(radians(
+                                            logo_turn as f32 * std::f32::consts::TAU,
+                                        ))),
+                                ),
                         )
                         // the wordmark's viewBox is 4010 x 780 font units: 12 px high
                         .child(svg().path(LOGO_WORDMARK).w(px(61.7)).h(px(12.)).flex_none().text_color(p.text)),
@@ -888,6 +906,8 @@ impl Workspace {
             row = row.child(
                 div()
                     .id(("crumb", i))
+                    // (a hitbox of its own: otherwise the title bar's drag area takes the click)
+                    .occlude()
                     .px(px(5.))
                     .py(px(2.))
                     .rounded(px(5.))
