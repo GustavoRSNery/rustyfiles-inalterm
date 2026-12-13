@@ -15,5 +15,16 @@ unicode-width = "0.2"
 futures.workspace = true
 polling = "3.8"
 
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_Environment",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
+] }
+
 [dev-dependencies]
 env_logger.workspace = true

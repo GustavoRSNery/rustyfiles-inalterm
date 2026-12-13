@@ -1,7 +1,8 @@
 //! inal-term: the terminal engine and its GPUI view.
 //!
-//! - [`engine`](crate::engine): alacritty_terminal's grid and parser, fed by its PTY loop (ConPTY on Windows) on a
-//!   background thread; events reach the view through one channel and a burst of output repaints once.
+//! - [`engine`](crate::engine): alacritty_terminal's grid and parser, fed from the PTY on a background thread (ConPTY,
+//!   created by `conpty` on Windows, with the environment `env` builds); events reach the view through one channel and
+//!   a burst of output repaints once.
 //! - `TerminalView`: keys (xterm encoding, IME through an input handler), mouse (selection, reports for TUI programs),
 //!   smooth scrolling, a gliding and softly blinking cursor, find, links under ctrl.
 //! - `TerminalElement`: draws the grid as merged background rectangles and shaped text runs (no element per cell),
@@ -13,8 +14,11 @@
 
 mod boxdraw;
 mod colors;
+#[cfg(windows)]
+mod conpty;
 mod element;
 mod engine;
+mod env;
 mod keys;
 mod layout;
 mod links;

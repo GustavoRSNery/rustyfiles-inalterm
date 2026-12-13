@@ -428,8 +428,7 @@ impl TerminalView {
     fn launch(&self, cx: &App) -> Option<Launch> {
         let shell = self.shell.as_ref()?;
         let settings = Settings::get(cx);
-        let (program, args, env) = launch_command(shell, self.cwd.as_deref());
-        let mut env: std::collections::HashMap<String, String> = env.into_iter().collect();
+        let (program, args, mut env) = launch_command(shell, self.cwd.as_deref());
         env.extend(self.opts.env.iter().cloned());
         Some(Launch {
             program,

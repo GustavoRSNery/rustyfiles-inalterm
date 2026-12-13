@@ -10,6 +10,8 @@ rustyfiles: its own title bar, the same palette and accent, and rustyfiles' Hype
   never an element per cell; an idle window asks for no frames.
 - **Shells**: PowerShell 7, Windows PowerShell, cmd, Git Bash, Nushell and every WSL distribution, found on a
   background thread. Each shell reports its folder (OSC 7 / 9;9) so new tabs, splits and the file tree follow it.
+  Like Windows Terminal, every shell starts with a fresh environment (the user's current variables from the registry,
+  PATH included), not whatever launched inalterm, plus `TERM`, `COLORTERM`, `TERM_PROGRAM` and `TERM_PROGRAM_VERSION`.
 - **Splits and tabs**: a split tree with animated open and close, draggable dividers (double-click evens them), tab
   drag and drop between panes and onto pane edges, maximize a pane.
 - **File tree**: a VS Code-like sidebar that follows the active terminal's folder, watches the disk, and has rename,
