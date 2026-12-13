@@ -35,6 +35,8 @@ log = "0.4"
 env_logger = "0.11"
 futures = "0.3"
 dirs = "6"
+# file watching (the file tree)
+notify = "8"
 serde_json = "1"
 # Zed theme files allow comments and trailing commas
 serde_json_lenient = "0.2"

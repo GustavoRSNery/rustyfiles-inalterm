@@ -10,3 +10,8 @@ publish.workspace = true
 gpui-kit.workspace = true
 inal-ui.workspace = true
 log.workspace = true
+futures.workspace = true
+notify.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true

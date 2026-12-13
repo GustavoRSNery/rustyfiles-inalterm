@@ -10,3 +10,7 @@ publish.workspace = true
 gpui-kit.workspace = true
 inal-ui.workspace = true
 log.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+toml.workspace = true
