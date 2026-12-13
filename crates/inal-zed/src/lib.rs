@@ -1,56 +1,46 @@
 //! inal-zed: Zed extensions in inalterm: themes and icon themes from Zed's extension registry (browse, search, install,
-//! remove, apply) and the Extensions page. Installed extensions live in `inal_ui::paths::extensions_dir()`.
+//! remove, apply) and the Extensions page. Installed extensions live in `inal_ui::paths::extensions_dir()/installed`;
+//! the catalog is cached in `extensions/catalog.json` for offline use.
 //!
-//! FOUNDATION STUB: the public API is final; nothing is loaded yet and the page is a placeholder.
+//! - [`init`] once at start (after `inal_ui::theme::init`): loads what is installed and applies the settings' theme
+//!   (`zed_theme`) and icon theme (`zed_icon_theme`).
+//! - [`ExtensionsPage`]: the gallery view.
+//! - Theme picker data for the command palette: [`installed_themes`], [`apply_theme`], [`preview_theme`].
+//! - Icons for the file tree: [`active_icon_theme`], [`icon_for_path`], and [`icon_img`] to draw one.
+//! - Views that draw icons should re-render on `cx.observe_global::<ZedStore>(..)` (the icon theme changed).
+
+pub mod color;
+pub mod extension;
+mod i18n_tr;
+mod icon_image;
+pub mod icon_theme;
+mod page;
+pub mod registry;
+mod store;
+pub mod theme;
 
 use std::path::Path;
 
-use gpui_kit::*;
-use inal_ui::{Settings, Theme};
+use gpui_kit::{App, SharedString};
 
-/// Loads the applied theme and icon theme (the settings' `zed_theme`, `zed_icon_theme`) from disk and lays the theme
-/// over the look (`inal_ui::Theme::set_override`). Call once at start, after `inal_ui::theme::init`.
+pub use icon_image::icon_img;
+pub use icon_theme::IconTheme;
+pub use page::ExtensionsPage;
+pub use store::{
+    BUILTIN_ID, CatalogStatus, IconThemeEntry, Op, ThemeEntry, ZedStore, active_icon_theme, applied_theme, apply_icon_theme,
+    apply_theme, ensure_catalog, install, installed_icon_themes, installed_themes, preview_theme, refresh_catalog, remove,
+};
+pub use theme::Swatch;
+
+/// Loads the installed extensions and the cached catalog, and lays the settings' theme over the look
+/// (`inal_ui::Theme::set_override`) and applies its icon theme. Call once at start, after `inal_ui::theme::init`.
 pub fn init(cx: &mut App) {
-    let name = Settings::get(cx).zed_theme.clone();
-    if !name.is_empty() {
-        log::info!("zed theme {name:?} is set; theme loading is not built yet");
-    }
+    inal_ui::i18n::add_turkish(i18n_tr::TR);
+    store::init(cx);
 }
 
-/// The icon for a file or folder from the applied icon theme (an asset path or a file path GPUI's `svg()`/`img()`
-/// can load); `None` uses inalterm's own icons.
+/// The icon for a file or folder from the applied icon theme: the absolute path of an SVG file. Draw it with
+/// [`icon_img`] (GPUI's `svg()` would paint it in one colour). `None` uses inalterm's own icons.
 pub fn icon_for_path(path: &Path, is_dir: bool, expanded: bool, cx: &App) -> Option<SharedString> {
-    let _ = (path, is_dir, expanded, cx);
-    None
-}
-
-pub struct ExtensionsPage {
-    focus_handle: FocusHandle,
-    _subs: Vec<Subscription>,
-}
-
-impl ExtensionsPage {
-    pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let subs = vec![cx.observe_global::<Theme>(|_, cx| cx.notify())];
-        Self { focus_handle: cx.focus_handle(), _subs: subs }
-    }
-}
-
-impl Focusable for ExtensionsPage {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
-
-impl Render for ExtensionsPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = *Theme::get(cx).palette();
-        div()
-            .track_focus(&self.focus_handle)
-            .size_full()
-            .p(px(24.))
-            .text_color(p.text)
-            .child(div().text_xl().child(inal_ui::t!("Extensions")))
-            .child(div().text_sm().text_color(p.text_secondary).child("Zed themes and icon themes"))
-    }
+    store::icon_path(path, is_dir, expanded, cx).map(|p| SharedString::from(p.to_string_lossy().into_owned()))
 }

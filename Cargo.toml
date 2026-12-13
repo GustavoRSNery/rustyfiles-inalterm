@@ -35,6 +35,13 @@ log = "0.4"
 env_logger = "0.11"
 futures = "0.3"
 dirs = "6"
+serde_json = "1"
+# Zed theme files allow comments and trailing commas
+serde_json_lenient = "0.2"
+# blocking HTTP (rustls) for Zed's extension registry
+ureq = "3"
+flate2 = "1"
+tar = "0.4"
 
 # HyperGlass, rustyfiles' live glass backdrop (Windows only).
 # TODO(release): switch to a git dependency on rustyfiles (crates/rf-glass) pinned to a rev, as HyperTask does; the path
