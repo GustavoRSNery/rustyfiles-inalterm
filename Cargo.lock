@@ -3295,6 +3295,7 @@ dependencies = [
  "env_logger",
  "futures",
  "gpui-kit",
+ "image",
  "inal-ui",
  "log",
  "polling",

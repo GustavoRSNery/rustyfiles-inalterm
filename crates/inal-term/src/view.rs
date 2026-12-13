@@ -143,6 +143,8 @@ pub struct TerminalView {
     hover_cache: Option<(String, Option<LinkTarget>)>,
 
     marked_text: Option<String>,
+    /// Keys whose press went to the program: only their releases are sent.
+    keys_down: Vec<String>,
     find: Option<FindState>,
     find_gen: u64,
 
@@ -178,7 +180,10 @@ static TURKISH: &[(&str, &str)] = &[
 impl TerminalView {
     pub fn new(opts: SpawnOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
         static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| inal_ui::i18n::add_turkish(TURKISH));
+        ONCE.call_once(|| {
+            inal_ui::i18n::add_turkish(TURKISH);
+            crate::clip::clean_old_pastes();
+        });
 
         let shell = opts.shell.clone().or_else(|| pick_shell(&Settings::get(cx).default_shell));
         let title: SharedString = shell.as_ref().map(|s| s.name.clone()).unwrap_or_else(|| t!("Terminal").to_string()).into();
@@ -257,6 +262,7 @@ impl TerminalView {
             hover: None,
             hover_cache: None,
             marked_text: None,
+            keys_down: Vec::new(),
             find: None,
             find_gen: 0,
             _subs: subs,
@@ -343,10 +349,28 @@ impl TerminalView {
         }
     }
 
-    /// Pastes the clipboard's text.
+    /// Pastes the clipboard: its text; else an image as the path of a PNG made from it (encoded off the UI thread),
+    /// or copied files as their paths.
     pub fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             self.paste(&text, cx);
+            return;
+        }
+        match crate::clip::read_other() {
+            Some(crate::clip::Other::Files(paths)) => self.paste(&crate::clip::quote_paths(&paths), cx),
+            Some(image) => {
+                let started = Instant::now();
+                let task = cx.background_executor().spawn(async move { crate::clip::save_png(image) });
+                cx.spawn(async move |this, cx| match task.await {
+                    Ok(path) => {
+                        log::info!("pasted image saved in {:?}: {}", started.elapsed(), path.display());
+                        let _ = this.update(cx, |this, cx| this.paste(&crate::clip::quote_paths(&[path]), cx));
+                    }
+                    Err(e) => log::warn!("could not paste the image: {e}"),
+                })
+                .detach();
+            }
+            None => {}
         }
     }
 
@@ -1514,6 +1538,9 @@ impl TerminalView {
         }
         let event = if e.is_held { keys::KeyEvent::Repeat } else { keys::KeyEvent::Press };
         if let Some(bytes) = keys::encode_event(ks, self.mode(), self.win32_input(), event) {
+            if !self.keys_down.contains(&ks.key) {
+                self.keys_down.push(ks.key.clone());
+            }
             self.marked_text = None;
             self.input(bytes, cx);
             cx.stop_propagation();
@@ -1522,6 +1549,8 @@ impl TerminalView {
 
     /// Releases matter to programs that asked for them (kitty event reporting) and to ConPTY's win32-input-mode.
     fn key_up(&mut self, e: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(i) = self.keys_down.iter().position(|k| *k == e.keystroke.key) else { return };
+        self.keys_down.swap_remove(i);
         if self.find.is_some() || self.exited.is_some() {
             return;
         }

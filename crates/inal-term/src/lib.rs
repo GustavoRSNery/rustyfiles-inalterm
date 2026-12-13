@@ -13,6 +13,7 @@
 //! wrapper for PowerShell, `PROMPT` for cmd, `PROMPT_COMMAND` for Git Bash.
 
 mod boxdraw;
+mod clip;
 mod colors;
 #[cfg(windows)]
 mod conpty;
