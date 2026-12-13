@@ -44,6 +44,8 @@ serde_json_lenient = "0.2"
 ureq = "3"
 flate2 = "1"
 tar = "0.4"
+# the terminal engine (grid, parser, ConPTY through its tty module)
+alacritty_terminal = "0.26"
 
 # HyperGlass, rustyfiles' live glass backdrop (Windows only).
 # TODO(release): switch to a git dependency on rustyfiles (crates/rf-glass) pinned to a rev, as HyperTask does; the path

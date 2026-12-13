@@ -1,17 +1,58 @@
 //! inal-term: the terminal engine and its GPUI view.
 //!
-//! FOUNDATION STUB: the public API is final, the body is a placeholder that draws the terminal's surface and a line
-//! saying which shell it would run. The engine (alacritty_terminal with ConPTY through `alacritty_terminal::tty`, text
-//! batched into runs, no per-cell elements, frames only when the grid changed) lands here next.
+//! - [`engine`](crate::engine): alacritty_terminal's grid and parser, fed by its PTY loop (ConPTY on Windows) on a
+//!   background thread; events reach the view through one channel and a burst of output repaints once.
+//! - `TerminalView`: keys (xterm encoding, IME through an input handler), mouse (selection, reports for TUI programs),
+//!   smooth scrolling, a gliding and softly blinking cursor, find, links under ctrl.
+//! - `TerminalElement`: draws the grid as merged background rectangles and shaped text runs (no element per cell),
+//!   box drawing as rectangles on the pixel grid. An idle terminal asks for no frames.
+//!
+//! Working-folder tracking: the shell reports its folder with OSC 7 or OSC 9;9 (read off the PTY output before the
+//! parser, see `osc`). inalterm sets that up where it can be done cleanly (see `shells::launch_command`): a prompt
+//! wrapper for PowerShell, `PROMPT` for cmd, `PROMPT_COMMAND` for Git Bash.
 
+mod boxdraw;
+mod colors;
+mod element;
+mod engine;
+mod keys;
+mod layout;
+mod links;
+mod mouse;
+mod osc;
 mod shells;
+mod view;
 
 use std::path::PathBuf;
 
-use gpui_kit::*;
-use inal_ui::Theme;
-
 pub use shells::{ShellProfile, detect_shells, pick_shell};
+pub use view::TerminalView;
+
+/// Terminal actions, for the command palette and key bindings ("Terminal" key context). The usual keys (ctrl-shift-c,
+/// ctrl-v, ctrl-shift-f, shift-pageup...) work without binding these.
+pub mod actions {
+    gpui_kit::actions!(
+        terminal,
+        [
+            /// Copies the selection.
+            Copy,
+            /// Pastes the clipboard.
+            Paste,
+            /// Clears the scrollback and the screen.
+            Clear,
+            /// Opens find (or goes to the next match).
+            Find,
+            SelectAll,
+            ScrollToTop,
+            ScrollToBottom,
+            /// Starts the shell again.
+            Restart,
+        ]
+    );
+}
+
+/// The key context the terminal's actions live in.
+pub const KEY_CONTEXT: &str = "Terminal";
 
 /// How a terminal starts.
 #[derive(Clone, Debug, Default)]
@@ -35,101 +76,4 @@ pub enum TerminalEvent {
     Bell,
     /// The user ctrl-clicked a path in the output.
     OpenPath(PathBuf),
-}
-
-pub struct TerminalView {
-    focus_handle: FocusHandle,
-    shell: Option<ShellProfile>,
-    title: SharedString,
-    cwd: Option<PathBuf>,
-    font_size: Option<f32>,
-    _subs: Vec<Subscription>,
-}
-
-impl EventEmitter<TerminalEvent> for TerminalView {}
-
-impl Focusable for TerminalView {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
-
-impl TerminalView {
-    pub fn new(opts: SpawnOptions, _window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let shell = opts.shell.or_else(|| pick_shell(&inal_ui::Settings::get(cx).default_shell));
-        let title: SharedString = shell.as_ref().map(|s| s.name.clone()).unwrap_or_else(|| "Terminal".into()).into();
-        let cwd = opts.cwd.or_else(home_dir);
-        let subs = vec![cx.observe_global::<Theme>(|_, cx| cx.notify())];
-        Self { focus_handle: cx.focus_handle(), shell, title, cwd, font_size: None, _subs: subs }
-    }
-
-    /// What the tab shows: the title the shell set, else the shell's name.
-    pub fn title(&self) -> SharedString {
-        self.title.clone()
-    }
-
-    /// The shell's working folder as last reported (the start folder until it reports one).
-    pub fn cwd(&self) -> Option<PathBuf> {
-        self.cwd.clone()
-    }
-
-    /// The shell this terminal runs.
-    pub fn shell(&self) -> Option<&ShellProfile> {
-        self.shell.as_ref()
-    }
-
-    /// Pastes text as the user would (bracketed paste when the program asked for it).
-    pub fn paste(&mut self, text: &str, cx: &mut Context<Self>) {
-        let _ = text;
-        cx.notify();
-    }
-
-    /// Writes text to the shell as if typed (no bracketing): `send_text("cd C:\\x\r")`.
-    pub fn send_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        let _ = text;
-        cx.notify();
-    }
-
-    /// Clears the screen and the scrollback.
-    pub fn clear(&mut self, cx: &mut Context<Self>) {
-        cx.notify();
-    }
-
-    /// This terminal's font size; `None` goes back to the settings' size.
-    pub fn set_font_size(&mut self, size: Option<f32>, cx: &mut Context<Self>) {
-        self.font_size = size.map(|s| s.clamp(6.0, 72.0));
-        cx.notify();
-    }
-
-    pub fn font_size(&self, cx: &App) -> f32 {
-        self.font_size.unwrap_or(Theme::get(cx).fonts.mono_size)
-    }
-}
-
-fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)
-}
-
-impl Render for TerminalView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::get(cx);
-        let colors = theme.terminal;
-        let font = theme.fonts.mono(FontWeight::NORMAL, FontStyle::Normal);
-        let size = self.font_size(cx);
-        let program = self.shell.as_ref().map(|s| s.program.display().to_string()).unwrap_or_default();
-        let cwd = self.cwd.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
-        div()
-            .id("terminal")
-            .track_focus(&self.focus_handle)
-            .size_full()
-            .bg(theme.terminal_background())
-            .p(px(10.))
-            .font(font)
-            .text_size(px(size))
-            .line_height(relative(theme.fonts.line_height))
-            .text_color(colors.foreground)
-            .child(div().child(SharedString::from(format!("{cwd}>"))))
-            .child(div().text_color(colors.dim_foreground).child(SharedString::from(format!("# {program}"))))
-            .child(div().w(px(size * 0.55)).h(px(size * 1.2)).bg(colors.cursor))
-    }
 }

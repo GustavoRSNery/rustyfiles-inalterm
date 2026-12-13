@@ -10,3 +10,10 @@ publish.workspace = true
 gpui-kit.workspace = true
 inal-ui.workspace = true
 log.workspace = true
+alacritty_terminal.workspace = true
+unicode-width = "0.2"
+futures.workspace = true
+polling = "3.8"
+
+[dev-dependencies]
+env_logger.workspace = true
