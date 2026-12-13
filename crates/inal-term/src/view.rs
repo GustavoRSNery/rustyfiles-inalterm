@@ -44,6 +44,9 @@ const BLINK_IDLE: Duration = Duration::from_secs(20);
 /// Time between frames while the blink fades.
 const BLINK_FADE_STEP: Duration = Duration::from_millis(33);
 const SCROLLBAR_LINGER: Duration = Duration::from_millis(1100);
+/// A new grid size is given to the PTY once it has held this long: a window drag or the sidebar's and splits' springs
+/// would otherwise reflow the scrollback and resize ConPTY every frame. The old size is drawn meanwhile.
+const RESIZE_SETTLE: Duration = Duration::from_millis(70);
 
 /// Where the grid was drawn in the last frame, to map the mouse to cells.
 #[derive(Clone, Copy, Debug)]
@@ -132,6 +135,8 @@ pub struct TerminalView {
     find_anim: Motion,
     wake_at: Option<Instant>,
     _wake: Option<Task<()>>,
+    /// A size the grid should get once it holds (see `RESIZE_SETTLE`).
+    pending_resize: Option<(GridSize, Instant)>,
 
     drag: Option<Drag>,
     autoscroll: f32,
@@ -253,6 +258,7 @@ impl TerminalView {
             find_anim: Motion::at(springs::LIVELY, 0.0),
             wake_at: None,
             _wake: None,
+            pending_resize: None,
             drag: None,
             autoscroll: 0.0,
             mouse_button: None,
@@ -502,6 +508,10 @@ impl TerminalView {
         cx.spawn(async move |this, cx| {
             while let Some(first) = rx.next().await {
                 let alive = this.update(cx, |this, cx| {
+                    // the next output may wake us again: what it changes is read below or in the next frame
+                    if let Some(e) = &this.engine {
+                        e.shared.wake_pending.store(false, std::sync::atomic::Ordering::Release);
+                    }
                     this.handle_event(first, cx);
                     while let Ok(e) = rx.try_recv() {
                         this.handle_event(e, cx);
@@ -678,6 +688,8 @@ impl TerminalView {
         let max = self.history() as f32;
         let target = (self.scroll.target() + lines).clamp(0.0, max);
         let now = self.clock.now();
+        // a running glide already asks for every frame: a wheel notch during it needs no extra repaint
+        let gliding = self.scroll.running(now);
         if animate && inal_ui::motion::animate(cx) {
             self.scroll.set_target(target, now, true);
         } else {
@@ -686,7 +698,9 @@ impl TerminalView {
             self.scroll = Motion::at(SCROLL_SPRING, v);
         }
         self.show_scrollbar();
-        cx.notify();
+        if !gliding {
+            cx.notify();
+        }
     }
 
     fn show_scrollbar(&mut self) {
@@ -738,14 +752,34 @@ impl TerminalView {
         let rows = ((inner_h / f32::from(line_h)).floor() as usize).clamp(1, 1000);
         let grid = GridSize { cols, rows };
 
+        let mut resize_wake = None;
         if self.engine.is_none() && self.exited.is_none() && self.spawn_error.is_none() {
             self.spawn_engine(grid, cx);
         } else if let Some(engine) = &mut self.engine
             && engine.size() != grid
         {
-            engine.resize(grid, self.cell_px);
-            self.content_gen += 1;
+            match self.pending_resize {
+                Some((g, at)) if g == grid && now_i.saturating_duration_since(at) >= RESIZE_SETTLE => {
+                    engine.resize(grid, self.cell_px);
+                    self.content_gen += 1;
+                    self.pending_resize = None;
+                }
+                Some((g, at)) if g == grid => resize_wake = Some(at + RESIZE_SETTLE),
+                _ => {
+                    self.pending_resize = Some((grid, now_i));
+                    resize_wake = Some(now_i + RESIZE_SETTLE);
+                }
+            }
+        } else {
+            self.pending_resize = None;
         }
+        // while a new size settles, the grid keeps its size: drawn from the top, or from the bottom when it is taller
+        // than the view (the prompt stays in sight)
+        let fit_rows = rows;
+        let (cols, rows) = match &self.engine {
+            Some(e) if resize_wake.is_some() => (e.size().cols, e.size().rows),
+            _ => (cols, rows),
+        };
 
         let mut frame = Frame {
             bounds,
@@ -775,12 +809,17 @@ impl TerminalView {
                 fonts.mono(FontWeight::BOLD, FontStyle::Italic),
             ],
         };
+        if rows > fit_rows {
+            frame.origin.y -= line_h * (rows - fit_rows) as f32;
+        }
         let Some(engine) = &self.engine else {
             self.geometry = Some(Geometry { bounds, origin: frame.origin, cell, cols, rows, display_offset: 0, scrollbar: None });
             return frame;
         };
         let term_arc = engine.term.clone();
         let mut term = term_arc.lock();
+        let locked_at = Instant::now();
+        let mut rebuilt = false;
         let mode = *term.mode();
         let history = term.grid().history_size();
 
@@ -829,46 +868,12 @@ impl TerminalView {
 
         // the grid, laid out and shaped once per change
         let key = (self.content_gen, d, draw_rows, cols, f32::from(cell_w).to_bits(), f32::from(line_h).to_bits(), font_size.to_bits());
-        let cache = match &self.cache {
-            Some(c) if c.key == key => c.clone(),
-            _ => {
-                layout::build(&term, -(d as i32), draw_rows, &colors, &mut self.scratch);
-                let light = ((font_size * scale / 14.0).round().max(1.0)) / scale;
-                let runs = self
-                    .scratch
-                    .runs
-                    .iter()
-                    .map(|run| {
-                        let font = &frame.fonts[run.style.bold as usize + 2 * run.style.italic as usize];
-                        let text_run = TextRun {
-                            len: run.text.len(),
-                            font: font.clone(),
-                            color: run.style.fg,
-                            background_color: None,
-                            underline: (run.style.underline != layout::Underline::None).then(|| UnderlineStyle {
-                                thickness: px(if run.style.underline == layout::Underline::Double { light * 2.0 } else { light }),
-                                color: run.style.underline_color,
-                                wavy: run.style.underline == layout::Underline::Curly,
-                            }),
-                            strikethrough: run.style.strike.then(|| StrikethroughStyle { thickness: px(light), color: None }),
-                        };
-                        let force = if run.cells > 1 && run.text.chars().count() == 1 { None } else { Some(cell_w) };
-                        let line = text_system.shape_line(run.text.clone().into(), size_px, &[text_run], force);
-                        ShapedRun { row: run.row, col: run.col, line }
-                    })
-                    .collect();
-                let c = Rc::new(FrameCache {
-                    key,
-                    runs,
-                    bgs: std::mem::take(&mut self.scratch.bgs),
-                    shapes: std::mem::take(&mut self.scratch.shapes),
-                    light,
-                });
-                self.cache = Some(c.clone());
-                c
-            }
-        };
-        frame.cache = Some(cache);
+        // under the lock only the visible rows are copied out; shaping waits until it is released
+        let rebuild = !matches!(&self.cache, Some(c) if c.key == key);
+        if rebuild {
+            rebuilt = true;
+            layout::build(&term, -(d as i32), draw_rows, &colors, &mut self.scratch);
+        }
 
         // selection
         if let Some(range) = term.selection.as_ref().and_then(|s| s.to_range(&term)) {
@@ -951,7 +956,7 @@ impl TerminalView {
         }
         let row = cursor_line + d as i32;
         let mut needs_frame = false;
-        let mut wake: Option<Instant> = None;
+        let mut wake: Option<Instant> = resize_wake;
         if show && row >= 0 && row < rows as i32 + 1 {
             let cell_ref = &term.grid()[rc.point];
             let wide = cell_ref.flags.contains(Flags::WIDE_CHAR);
@@ -1053,7 +1058,46 @@ impl TerminalView {
             CursorStyle::IBeam
         };
 
+        let locked_for = locked_at.elapsed();
         drop(term);
+        if rebuild {
+        let light = ((font_size * scale / 14.0).round().max(1.0)) / scale;
+        let runs = self
+            .scratch
+            .runs
+            .iter()
+            .map(|run| {
+                let font = &frame.fonts[run.style.bold as usize + 2 * run.style.italic as usize];
+                let text_run = TextRun {
+                    len: run.text.len(),
+                    font: font.clone(),
+                    color: run.style.fg,
+                    background_color: None,
+                    underline: (run.style.underline != layout::Underline::None).then(|| UnderlineStyle {
+                        thickness: px(if run.style.underline == layout::Underline::Double { light * 2.0 } else { light }),
+                        color: run.style.underline_color,
+                        wavy: run.style.underline == layout::Underline::Curly,
+                    }),
+                    strikethrough: run.style.strike.then(|| StrikethroughStyle { thickness: px(light), color: None }),
+                };
+                let force = if run.cells > 1 && run.text.chars().count() == 1 { None } else { Some(cell_w) };
+                let line = text_system.shape_line(run.text.clone().into(), size_px, &[text_run], force);
+                ShapedRun { row: run.row, col: run.col, line }
+            })
+            .collect();
+        let c = Rc::new(FrameCache {
+            key,
+            runs,
+            bgs: std::mem::take(&mut self.scratch.bgs),
+            shapes: std::mem::take(&mut self.scratch.shapes),
+            light,
+        });
+            self.cache = Some(c);
+        }
+        frame.cache = self.cache.clone();
+        if crate::element::stats::enabled() {
+            crate::element::stats::prepared(now_i.elapsed(), locked_for, rebuilt);
+        }
         self.geometry = Some(Geometry { bounds, origin: frame.origin, cell, cols, rows, display_offset: d, scrollbar: bar_bounds });
         if needs_frame {
             window.request_animation_frame();
@@ -1317,11 +1361,16 @@ impl TerminalView {
             }
             self.wheel_rest -= whole as f32;
             if reports {
+                // every line of a fast flick in one write (full-screen TUIs scroll by these reports)
                 let cell = self.grid_point(e.position).map(|x| x.2).unwrap_or((0, 0));
                 let button = if whole > 0 { mouse::Button::WheelUp } else { mouse::Button::WheelDown };
-                for _ in 0..whole.unsigned_abs().min(10) {
-                    self.report_mouse(button, mouse::Kind::Press, &e.modifiers, cell);
+                let mut bytes = Vec::new();
+                for _ in 0..whole.unsigned_abs().min(30) {
+                    if let Some(b) = mouse::report(button, mouse::Kind::Press, Self::mods(&e.modifiers), cell.0, cell.1, mode) {
+                        bytes.extend(b);
+                    }
                 }
+                self.write(bytes);
             } else {
                 self.write(mouse::alternate_scroll(whole.clamp(-10, 10), mode));
             }

@@ -70,6 +70,64 @@ pub(crate) struct Frame {
     pub mouse_cursor: CursorStyle,
 }
 
+/// Frame timing for `RUST_LOG=inal_term::frame=debug`: prepare (under and after the terminal lock) and paint times,
+/// summed over two seconds on the UI thread.
+pub(crate) mod stats {
+    use std::cell::RefCell;
+    use std::time::{Duration, Instant};
+
+    #[derive(Default)]
+    struct Acc {
+        since: Option<Instant>,
+        frames: u32,
+        rebuilds: u32,
+        prepare: Duration,
+        locked: Duration,
+        paint: Duration,
+        worst: Duration,
+    }
+
+    thread_local!(static ACC: RefCell<Acc> = RefCell::new(Acc::default()));
+
+    pub fn enabled() -> bool {
+        log::log_enabled!(target: "inal_term::frame", log::Level::Debug)
+    }
+
+    pub fn prepared(total: Duration, locked: Duration, rebuilt: bool) {
+        ACC.with_borrow_mut(|a| {
+            a.prepare += total;
+            a.locked += locked;
+            a.rebuilds += rebuilt as u32;
+            a.worst = a.worst.max(total);
+        });
+    }
+
+    pub fn painted(paint: Duration) {
+        ACC.with_borrow_mut(|a| {
+            a.frames += 1;
+            a.paint += paint;
+            let now = Instant::now();
+            let since = *a.since.get_or_insert(now);
+            if now - since >= Duration::from_secs(2) {
+                let n = a.frames.max(1) as f64;
+                let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+                log::debug!(
+                    target: "inal_term::frame",
+                    "{} frames in {:.1}s ({} layouts): prepare {:.2} ms avg ({:.2} under the lock), paint {:.2} ms avg, worst prepare {:.2} ms",
+                    a.frames,
+                    (now - since).as_secs_f64(),
+                    a.rebuilds,
+                    ms(a.prepare) / n,
+                    ms(a.locked) / n,
+                    ms(a.paint) / n,
+                    ms(a.worst)
+                );
+                *a = Acc { since: Some(now), ..Acc::default() };
+            }
+        });
+    }
+}
+
 pub(crate) struct TerminalElement {
     view: Entity<TerminalView>,
     focus: FocusHandle,
@@ -148,9 +206,13 @@ impl Element for TerminalElement {
         self.register_mouse(&pre.hitbox, window);
         window.handle_input(&self.focus, ElementInputHandler::new(bounds, self.view.clone()), cx);
 
+        let timed = stats::enabled().then(std::time::Instant::now);
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             paint_frame(frame, window, cx);
         });
+        if let Some(t) = timed {
+            stats::painted(t.elapsed());
+        }
     }
 }
 

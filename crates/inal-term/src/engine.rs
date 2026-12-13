@@ -44,6 +44,8 @@ pub struct Shared {
     pub cell_px: Mutex<(u16, u16)>,
     /// Replies to queries the parser met, in order, written after the chunk is parsed.
     replies: Mutex<Vec<Event>>,
+    /// A wakeup is on its way to the view: no second one until the view took it (one repaint per batch of output).
+    pub wake_pending: AtomicBool,
 }
 
 /// Sends the terminal's events to the view; cloned into the `Term` and the PTY loop. With `Shared` (Windows), replies
@@ -54,11 +56,14 @@ pub struct Listener(UnboundedSender<EngineEvent>, Option<Arc<Shared>>);
 
 impl EventListener for Listener {
     fn send_event(&self, event: Event) {
-        if let Some(shared) = &self.1
-            && matches!(event, Event::PtyWrite(_) | Event::ColorRequest(..) | Event::TextAreaSizeRequest(_))
-        {
-            shared.replies.lock().unwrap().push(event);
-            return;
+        if let Some(shared) = &self.1 {
+            if matches!(event, Event::PtyWrite(_) | Event::ColorRequest(..) | Event::TextAreaSizeRequest(_)) {
+                shared.replies.lock().unwrap().push(event);
+                return;
+            }
+            if matches!(event, Event::Wakeup) && shared.wake_pending.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                return;
+            }
         }
         let _ = self.0.unbounded_send(EngineEvent::Term(event));
     }
@@ -273,6 +278,18 @@ mod win {
         }
     }
 
+    /// Whether a chunk changed what is on screen: not when a synchronized update holds all of it, nor when all it did
+    /// outside one was to start one (`CSI ? 2026 h`, which the parser does not keep in its buffer).
+    pub(super) fn shows_something(len: usize, held_before: usize, held_after: usize) -> bool {
+        const BSU: usize = b"\x1b[?2026h".len();
+        if held_after == 0 {
+            return len > 0;
+        }
+        // bytes the update took from this chunk (a new update may have started after one ended)
+        let taken = if held_after >= held_before { held_after - held_before } else { held_after };
+        len.saturating_sub(taken) > BSU
+    }
+
     /// Writes the replies the parser asked for, in order (a DA1 answer after the colour answer before it).
     fn send_replies(term: &Term<Listener>, shared: &Shared, input: &Sender<Cow<'static, [u8]>>) {
         let replies = std::mem::take(&mut *shared.replies.lock().unwrap());
@@ -316,6 +333,9 @@ mod win {
         let mut ov = OVERLAPPED { hEvent: event.0, ..Default::default() };
         let mut pending = false;
         // development aid: `INALTERM_PTY_LOG=<file>` appends everything ConPTY sends
+        let stats = log::log_enabled!(target: "inal_term::pty", log::Level::Debug);
+        let (mut st_since, mut st_bytes, mut st_reads, mut st_parse, mut st_wait) =
+            (Instant::now(), 0usize, 0u32, std::time::Duration::ZERO, std::time::Duration::ZERO);
         let mut raw_log = std::env::var_os("INALTERM_PTY_LOG")
             .and_then(|p| std::fs::OpenOptions::new().append(true).create(true).open(p).ok());
         loop {
@@ -365,12 +385,32 @@ mod win {
                             let _ = input.send(Cow::Borrowed(crate::status::QUERY_REPLY.as_bytes()));
                         }
                     });
+                    let held_before = parser.sync_bytes_count();
+                    let asked = Instant::now();
                     let mut t = term.lock();
+                    let got = Instant::now();
                     parser.advance(&mut *t, chunk);
                     send_replies(&t, &shared, &input);
                     drop(t);
-                    // nothing to show while a synchronized update holds every byte read
-                    if parser.sync_bytes_count() < chunk.len() {
+                    let held = parser.sync_bytes_count();
+                    if stats {
+                        st_bytes += chunk.len();
+                        st_reads += 1;
+                        st_wait += got - asked;
+                        st_parse += got.elapsed();
+                        if st_since.elapsed().as_secs() >= 2 {
+                            log::debug!(
+                                target: "inal_term::pty",
+                                "{:.1} MB in {st_reads} reads over {:.1}s: parse {:.0} ms, waiting for the lock {:.0} ms",
+                                st_bytes as f64 / 1e6,
+                                st_since.elapsed().as_secs_f64(),
+                                st_parse.as_secs_f64() * 1000.0,
+                                st_wait.as_secs_f64() * 1000.0
+                            );
+                            (st_since, st_bytes, st_reads, st_parse, st_wait) = (Instant::now(), 0, 0, Default::default(), Default::default());
+                        }
+                    }
+                    if shows_something(chunk.len(), held_before, held) {
                         listener.send_event(Event::Wakeup);
                     }
                 }
@@ -640,6 +680,21 @@ mod tests {
         }
         pump(&engine, 15000, &mut ended);
         println!("{}", grid_text(&engine, 100, 30).lines().map(str::trim_end).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n"));
+    }
+
+    #[test]
+    fn synchronized_updates_wake_the_view_once() {
+        use super::win::shows_something;
+        // "BSU + content": held, nothing to show yet
+        assert!(!shows_something(100, 0, 92));
+        // a chunk that only adds to the update
+        assert!(!shows_something(50, 92, 142));
+        // the update ended in this chunk
+        assert!(shows_something(30, 142, 0));
+        // plain output
+        assert!(shows_something(10, 0, 0));
+        // text, then an update starts
+        assert!(shows_something(100, 0, 40));
     }
 
     /// The child ends: its last output arrives, then its exit code, then the end.
