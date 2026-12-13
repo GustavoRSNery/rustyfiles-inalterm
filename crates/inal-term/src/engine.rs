@@ -5,12 +5,13 @@
 use std::borrow::Cow;
 use std::io;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::sync::FairMutex;
-use alacritty_terminal::term::{Config, Term};
+use alacritty_terminal::term::{Config, Osc52, Term};
 use alacritty_terminal::vte::ansi::CursorStyle;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 
@@ -24,16 +25,48 @@ pub enum EngineEvent {
     Term(Event),
     /// The shell reported its working folder (OSC 7 / OSC 9;9).
     Cwd(PathBuf),
+    /// OSC 9 / OSC 777 notification.
+    Notify { title: String, body: String },
+    /// OSC 7501 program status report.
+    Status(crate::status::Report),
+    /// OSC 133;A: a prompt started (ends `working` and `blocked` status records).
+    Prompt,
 }
 
-/// Sends the terminal's events to the view; cloned into the `Term` and the PTY loop.
+/// What the view and the PTY reader share.
+#[derive(Default)]
+pub struct Shared {
+    /// ConPTY asked for win32-input-mode (`CSI ? 9001 h`).
+    pub win32_input: AtomicBool,
+    /// The theme's terminal colours, for answering colour queries (OSC 4/10/11/12) off the UI thread.
+    pub theme: Mutex<Option<inal_ui::TerminalColors>>,
+    /// A cell's size in pixels, for size queries.
+    pub cell_px: Mutex<(u16, u16)>,
+    /// Replies to queries the parser met, in order, written after the chunk is parsed.
+    replies: Mutex<Vec<Event>>,
+}
+
+/// Sends the terminal's events to the view; cloned into the `Term` and the PTY loop. With `Shared` (Windows), replies
+/// to queries (`PtyWrite`, colour and size requests) are kept for the PTY reader, which writes them straight to the
+/// shell: no round trip through the UI thread (a program waiting for its DA1 answer is not held up by a busy frame).
 #[derive(Clone)]
-pub struct Listener(UnboundedSender<EngineEvent>);
+pub struct Listener(UnboundedSender<EngineEvent>, Option<Arc<Shared>>);
 
 impl EventListener for Listener {
     fn send_event(&self, event: Event) {
+        if let Some(shared) = &self.1
+            && matches!(event, Event::PtyWrite(_) | Event::ColorRequest(..) | Event::TextAreaSizeRequest(_))
+        {
+            shared.replies.lock().unwrap().push(event);
+            return;
+        }
         let _ = self.0.unbounded_send(EngineEvent::Term(event));
     }
+}
+
+/// The terminal's options: scrollback, cursor, the kitty keyboard protocol on, OSC 52 copy only (never read).
+pub fn config(scrollback: usize, cursor: CursorStyle) -> Config {
+    Config { scrolling_history: scrollback, default_cursor_style: cursor, kitty_keyboard: true, osc52: Osc52::OnlyCopy, ..Config::default() }
 }
 
 /// The grid's size in cells.
@@ -70,23 +103,26 @@ pub struct Launch {
 
 pub struct Engine {
     pub term: Arc<FairMutex<Term<Listener>>>,
+    pub shared: Arc<Shared>,
     io: Io,
     size: GridSize,
 }
 
 impl Engine {
     /// Starts the shell in a PTY of `size` cells (`cell_px` is a cell's size in pixels, for programs that ask).
-    pub fn spawn(launch: &Launch, size: GridSize, cell_px: (u16, u16)) -> io::Result<(Engine, UnboundedReceiver<EngineEvent>)> {
+    pub fn spawn(
+        launch: &Launch,
+        size: GridSize,
+        cell_px: (u16, u16),
+        theme: Option<inal_ui::TerminalColors>,
+    ) -> io::Result<(Engine, UnboundedReceiver<EngineEvent>)> {
         let (tx, rx) = unbounded();
-        let listener = Listener(tx.clone());
-        let config = Config {
-            scrolling_history: launch.scrollback,
-            default_cursor_style: launch.cursor,
-            ..Config::default()
-        };
+        let shared = Arc::new(Shared { theme: Mutex::new(theme), cell_px: Mutex::new(cell_px), ..Default::default() });
+        let listener = Listener(tx.clone(), cfg!(windows).then(|| shared.clone()));
+        let config = config(launch.scrollback, launch.cursor);
         let term = Arc::new(FairMutex::new(Term::new(config, &size, listener.clone())));
-        let io = Io::spawn(launch, size, cell_px, term.clone(), listener, tx)?;
-        Ok((Engine { term, io, size }, rx))
+        let io = Io::spawn(launch, size, cell_px, term.clone(), listener, tx, shared.clone())?;
+        Ok((Engine { term, shared, io, size }, rx))
     }
 
     /// Bytes for the shell (typed keys, a paste, a reply to a query).
@@ -107,6 +143,7 @@ impl Engine {
             return;
         }
         self.size = size;
+        *self.shared.cell_px.lock().unwrap() = cell_px;
         self.term.lock().resize(size);
         self.io.resize(window_size(size, cell_px));
     }
@@ -137,6 +174,7 @@ mod win {
     use std::time::Instant;
 
     use alacritty_terminal::event::{Event, EventListener, WindowSize};
+    use alacritty_terminal::grid::Dimensions;
     use alacritty_terminal::sync::FairMutex;
     use alacritty_terminal::term::Term;
     use alacritty_terminal::vte::ansi::Processor;
@@ -146,9 +184,9 @@ mod win {
     use windows::Win32::System::IO::{GetOverlappedResultEx, OVERLAPPED};
     use windows::Win32::System::Threading::{CreateEventW, GetExitCodeProcess, INFINITE, WaitForSingleObject};
 
-    use super::{EngineEvent, GridSize, Launch, Listener};
+    use super::{EngineEvent, GridSize, Launch, Listener, Shared};
     use crate::conpty::{self, Console, Owned};
-    use crate::osc::OscScanner;
+    use crate::osc::{Found, OscScanner};
 
     /// Bytes read from ConPTY at a time.
     const READ_SIZE: usize = 256 * 1024;
@@ -166,6 +204,7 @@ mod win {
             term: Arc<FairMutex<Term<Listener>>>,
             listener: Listener,
             tx: UnboundedSender<EngineEvent>,
+            shared: Arc<Shared>,
         ) -> io::Result<Io> {
             let vars = crate::env::child_env(crate::env::user_environment(), std::env::vars_os(), &launch.env);
             let block = crate::env::to_block(&vars);
@@ -180,7 +219,16 @@ mod win {
             let input = spawned.input;
             std::thread::Builder::new().name("inalterm-pty-write".into()).spawn(move || {
                 let input = input;
+                // development aid: with `INALTERM_PTY_LOG=<file>`, what is written goes to `<file>.in`
+                let mut log = std::env::var_os("INALTERM_PTY_LOG").and_then(|p| {
+                    let mut p = p;
+                    p.push(".in");
+                    std::fs::OpenOptions::new().append(true).create(true).open(p).ok()
+                });
                 for bytes in in_rx {
+                    if let Some(f) = &mut log {
+                        let _ = std::io::Write::write_all(f, &bytes);
+                    }
                     let mut rest: &[u8] = &bytes;
                     while !rest.is_empty() {
                         let mut n = 0u32;
@@ -202,9 +250,10 @@ mod win {
 
             let output = spawned.output;
             let reader_term = term.clone();
+            let replies = in_tx.clone();
             std::thread::Builder::new()
                 .name("inalterm-pty-read".into())
-                .spawn(move || read_loop(output, process, reader_term, listener, tx))?;
+                .spawn(move || read_loop(output, process, reader_term, listener, tx, shared, replies))?;
 
             Ok(Io { console: spawned.console, input: in_tx })
         }
@@ -224,9 +273,41 @@ mod win {
         }
     }
 
+    /// Writes the replies the parser asked for, in order (a DA1 answer after the colour answer before it).
+    fn send_replies(term: &Term<Listener>, shared: &Shared, input: &Sender<Cow<'static, [u8]>>) {
+        let replies = std::mem::take(&mut *shared.replies.lock().unwrap());
+        if replies.is_empty() {
+            return;
+        }
+        let theme = *shared.theme.lock().unwrap();
+        for r in replies {
+            let text = match r {
+                Event::PtyWrite(t) => t,
+                Event::ColorRequest(index, format) => {
+                    let Some(theme) = theme else { continue };
+                    format(crate::colors::hsla_to_rgb(crate::colors::palette_color(index, term.colors(), &theme)))
+                }
+                Event::TextAreaSizeRequest(format) => {
+                    let size = GridSize { cols: term.columns(), rows: term.screen_lines() };
+                    format(super::window_size(size, *shared.cell_px.lock().unwrap()))
+                }
+                _ => continue,
+            };
+            let _ = input.send(Cow::Owned(text.into_bytes()));
+        }
+    }
+
     /// Reads ConPTY's output into the parser until the pipe ends. The read is overlapped so a synchronized update the
     /// program never ends is still shown when its timeout passes.
-    fn read_loop(output: Owned, process: Arc<Owned>, term: Arc<FairMutex<Term<Listener>>>, listener: Listener, tx: UnboundedSender<EngineEvent>) {
+    fn read_loop(
+        output: Owned,
+        process: Arc<Owned>,
+        term: Arc<FairMutex<Term<Listener>>>,
+        listener: Listener,
+        tx: UnboundedSender<EngineEvent>,
+        shared: Arc<Shared>,
+        input: Sender<Cow<'static, [u8]>>,
+    ) {
         let Ok(event) = (unsafe { CreateEventW(None, true, false, None) }) else { return };
         let event = Owned(event);
         let mut buf = vec![0u8; READ_SIZE];
@@ -234,6 +315,9 @@ mod win {
         let mut scanner = OscScanner::new();
         let mut ov = OVERLAPPED { hEvent: event.0, ..Default::default() };
         let mut pending = false;
+        // development aid: `INALTERM_PTY_LOG=<file>` appends everything ConPTY sends
+        let mut raw_log = std::env::var_os("INALTERM_PTY_LOG")
+            .and_then(|p| std::fs::OpenOptions::new().append(true).create(true).open(p).ok());
         loop {
             if !pending {
                 ov = OVERLAPPED { hEvent: event.0, ..Default::default() };
@@ -256,17 +340,45 @@ mod win {
                     if chunk.is_empty() {
                         continue;
                     }
-                    scanner.feed(chunk, |path| {
-                        let _ = tx.unbounded_send(EngineEvent::Cwd(path));
+                    if let Some(f) = &mut raw_log {
+                        let _ = std::io::Write::write_all(f, chunk);
+                    }
+                    scanner.feed(chunk, |found| match found {
+                        Found::Cwd(path) => {
+                            let _ = tx.unbounded_send(EngineEvent::Cwd(path));
+                        }
+                        Found::Notify { title, body } => {
+                            let _ = tx.unbounded_send(EngineEvent::Notify { title, body });
+                        }
+                        Found::Status(r) => {
+                            let _ = tx.unbounded_send(EngineEvent::Status(r));
+                        }
+                        Found::Prompt => {
+                            let _ = tx.unbounded_send(EngineEvent::Prompt);
+                        }
+                        Found::Win32Input(on) => shared.win32_input.store(on, std::sync::atomic::Ordering::Relaxed),
+                        // answered before the parser's replies of this chunk: a program sends these before its DA1
+                        Found::XtVersion => {
+                            let _ = input.send(Cow::Owned(format!("\x1bP>|inalterm {}\x1b\\", env!("CARGO_PKG_VERSION")).into_bytes()));
+                        }
+                        Found::StatusQuery => {
+                            let _ = input.send(Cow::Borrowed(crate::status::QUERY_REPLY.as_bytes()));
+                        }
                     });
-                    parser.advance(&mut *term.lock(), chunk);
+                    let mut t = term.lock();
+                    parser.advance(&mut *t, chunk);
+                    send_replies(&t, &shared, &input);
+                    drop(t);
                     // nothing to show while a synchronized update holds every byte read
                     if parser.sync_bytes_count() < chunk.len() {
                         listener.send_event(Event::Wakeup);
                     }
                 }
                 Err(e) if e.code() == windows::core::HRESULT::from_win32(WAIT_TIMEOUT.0) => {
-                    parser.stop_sync(&mut *term.lock());
+                    let mut t = term.lock();
+                    parser.stop_sync(&mut *t);
+                    send_replies(&t, &shared, &input);
+                    drop(t);
                     listener.send_event(Event::Wakeup);
                 }
                 Err(_) => break,
@@ -318,6 +430,7 @@ mod unix {
             term: Arc<FairMutex<Term<Listener>>>,
             listener: Listener,
             tx: UnboundedSender<EngineEvent>,
+            _shared: Arc<super::Shared>,
         ) -> io::Result<Io> {
             let env: HashMap<String, String> =
                 launch.env.iter().cloned().filter(|(k, _)| !k.to_ascii_uppercase().starts_with("INALTERM_")).collect();
@@ -364,8 +477,10 @@ mod unix {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
             let n = self.pty.reader().read(buf)?;
             let tx = &self.tx;
-            self.scanner.feed(&buf[..n], |path| {
-                let _ = tx.unbounded_send(EngineEvent::Cwd(path));
+            self.scanner.feed(&buf[..n], |found| {
+                if let crate::osc::Found::Cwd(path) = found {
+                    let _ = tx.unbounded_send(EngineEvent::Cwd(path));
+                }
             });
             Ok(n)
         }
@@ -442,7 +557,7 @@ mod tests {
     #[test]
     fn cmd_runs_and_reports_its_folder() {
         let launch = cmd(vec![("PROMPT".into(), "$e]9;9;$P$e\\$P$G".into())]);
-        let (engine, mut rx) = Engine::spawn(&launch, GridSize { cols: 80, rows: 24 }, (8, 16)).unwrap();
+        let (engine, mut rx) = Engine::spawn(&launch, GridSize { cols: 80, rows: 24 }, (8, 16), None).unwrap();
         engine.write(b"echo inal-marker\r".as_slice());
         let start = Instant::now();
         let mut cwd = None;
@@ -461,11 +576,77 @@ mod tests {
         assert!(cwd.is_absolute());
     }
 
+    fn test_theme() -> inal_ui::TerminalColors {
+        inal_ui::TerminalColors::for_palette(&inal_ui::look::Palette::dark(None))
+    }
+
+    fn unescape(s: &str) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut it = s.bytes().peekable();
+        while let Some(b) = it.next() {
+            if b != b'\\' {
+                out.push(b);
+                continue;
+            }
+            match it.next() {
+                Some(b'e') => out.push(0x1b),
+                Some(b'r') => out.push(b'\r'),
+                Some(b'n') => out.push(b'\n'),
+                Some(b'a') => out.push(7),
+                Some(b'x') => {
+                    let h: String = [it.next().unwrap_or(b'0'), it.next().unwrap_or(b'0')].iter().map(|&c| c as char).collect();
+                    out.push(u8::from_str_radix(&h, 16).unwrap_or(b'?'));
+                }
+                Some(c) => out.push(c),
+                None => {}
+            }
+        }
+        out
+    }
+
+    /// Runs `PROBE_EXE` with `PROBE_ARGS` ('|'-separated) and types each `PROBE_INPUT` chunk ('|'-separated, escapes
+    /// allowed), answering queries as the view does. With `INALTERM_CONPTY` and `INALTERM_PTY_LOG` set this shows
+    /// what passes through a given ConPTY each way. Prints the grid at the end.
+    #[test]
+    #[ignore]
+    fn probe() {
+        let exe = std::env::var("PROBE_EXE").expect("PROBE_EXE");
+        let args: Vec<String> = std::env::var("PROBE_ARGS").unwrap_or_default().split('|').filter(|a| !a.is_empty()).map(String::from).collect();
+        let inputs: Vec<Vec<u8>> = std::env::var("PROBE_INPUT").unwrap_or_default().split('|').filter(|a| !a.is_empty()).map(unescape).collect();
+        let launch = Launch { program: exe, args, ..cmd(vec![]) };
+        let (engine, mut rx) = Engine::spawn(&launch, GridSize { cols: 100, rows: 30 }, (8, 16), Some(test_theme())).unwrap();
+        let mut ended = false;
+        let mut pump = |engine: &Engine, ms: u64, ended: &mut bool| {
+            let until = Instant::now() + Duration::from_millis(ms);
+            while Instant::now() < until && !*ended {
+                while let Ok(e) = rx.try_recv() {
+                    match e {
+                        EngineEvent::Term(Event::PtyWrite(t)) => engine.write(t.into_bytes()),
+                        EngineEvent::Term(Event::ColorRequest(i, f)) => {
+                            let c = if i == 257 { alacritty_terminal::vte::ansi::Rgb { r: 0x1e, g: 0x1e, b: 0x2e } } else { alacritty_terminal::vte::ansi::Rgb { r: 0xcd, g: 0xd6, b: 0xf4 } };
+                            engine.write(f(c).into_bytes());
+                        }
+                        EngineEvent::Term(Event::Exit) => *ended = true,
+                        _ => {}
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        pump(&engine, 1500, &mut ended);
+        for i in inputs {
+            engine.write(i);
+            pump(&engine, 400, &mut ended);
+        }
+        pump(&engine, 15000, &mut ended);
+        println!("{}", grid_text(&engine, 100, 30).lines().map(str::trim_end).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n"));
+    }
+
     /// The child ends: its last output arrives, then its exit code, then the end.
     #[test]
     fn the_exit_code_and_last_words_arrive() {
         let launch = Launch { args: vec!["/c".into(), "echo last-words & exit 7".into()], ..cmd(vec![]) };
-        let (engine, mut rx) = Engine::spawn(&launch, GridSize { cols: 80, rows: 24 }, (8, 16)).unwrap();
+        let (engine, mut rx) = Engine::spawn(&launch, GridSize { cols: 80, rows: 24 }, (8, 16), None).unwrap();
         let start = Instant::now();
         let (mut code, mut ended) = (None, false);
         while start.elapsed() < Duration::from_secs(10) && !ended {

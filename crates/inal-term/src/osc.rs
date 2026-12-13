@@ -1,16 +1,39 @@
-//! Finds the working-folder reports in a shell's output before the parser sees it: OSC 7 (`file://host/path`),
-//! OSC 9;9 (Windows Terminal's `9;9;"C:\path"`) and OSC 1337;CurrentDir= (iTerm2). alacritty_terminal ignores these,
-//! so the PTY reader passes every chunk through an [`OscScanner`] on its way to the parser.
+//! Reads the PTY output before the parser for what alacritty_terminal ignores:
+//!
+//! - working-folder reports: OSC 7 (`file://host/path`), OSC 9;9 (Windows Terminal's `9;9;"C:\path"`) and
+//!   OSC 1337;CurrentDir= (iTerm2);
+//! - notifications: OSC 9;<text> (not the ConEmu `9;<n>;…` commands) and OSC 777;notify;<title>;<body>;
+//! - OSC 7501 program status reports and its query, OSC 133;A prompt marks (they end `working` records);
+//! - win32-input-mode on and off (`CSI ? 9001 h/l`, which ConPTY sends) and XTVERSION (`CSI > q`).
+//!
+//! The bytes go on to the parser unchanged.
 
 use std::path::PathBuf;
 
-/// An OSC longer than this is not a path report: it is dropped.
+use crate::status;
+
+/// An OSC longer than this is dropped (OSC 7501's limit is 4096 for the whole sequence).
 const MAX_OSC: usize = 4096;
+const MAX_CSI: usize = 64;
+
+/// Something found in the output.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Found {
+    Cwd(PathBuf),
+    Notify { title: String, body: String },
+    Status(status::Report),
+    StatusQuery,
+    /// OSC 133;A: a shell prompt starts.
+    Prompt,
+    Win32Input(bool),
+    XtVersion,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     Ground,
     Esc,
+    Csi,
     Osc,
     /// ESC seen inside an OSC: a `\` ends it.
     OscEsc,
@@ -35,24 +58,50 @@ impl OscScanner {
         Self { state: State::Ground, buf: Vec::new(), overflow: false }
     }
 
-    /// Scans a chunk and calls `found` with each working folder reported in it.
-    pub fn feed(&mut self, bytes: &[u8], mut found: impl FnMut(PathBuf)) {
-        for &b in bytes {
-            match self.state {
-                State::Ground => {
-                    if b == 0x1b {
+    /// Scans a chunk and calls `found` with what it finds.
+    pub fn feed(&mut self, bytes: &[u8], mut found: impl FnMut(Found)) {
+        let mut i = 0;
+        while i < bytes.len() {
+            if self.state == State::Ground {
+                // most output is text: jump to the next escape
+                match bytes[i..].iter().position(|&b| b == 0x1b) {
+                    Some(at) => {
+                        i += at + 1;
                         self.state = State::Esc;
                     }
+                    None => return,
                 }
-                State::Esc => {
-                    if b == b']' {
-                        self.state = State::Osc;
-                        self.buf.clear();
-                        self.overflow = false;
-                    } else if b != 0x1b {
-                        self.state = State::Ground;
+                continue;
+            }
+            let b = bytes[i];
+            i += 1;
+            match self.state {
+                State::Ground => {}
+                State::Esc => match b {
+                    b']' => self.start(State::Osc),
+                    b'[' => self.start(State::Csi),
+                    0x1b => {}
+                    _ => self.state = State::Ground,
+                },
+                State::Csi => match b {
+                    0x20..=0x3f => {
+                        if self.buf.len() < MAX_CSI {
+                            self.buf.push(b);
+                        } else {
+                            self.overflow = true;
+                        }
                     }
-                }
+                    0x40..=0x7e => {
+                        self.state = State::Ground;
+                        if !self.overflow {
+                            finish_csi(&self.buf, b, &mut found);
+                        }
+                    }
+                    0x1b => self.state = State::Esc,
+                    // C0 controls inside a CSI are executed and the CSI goes on; CAN/SUB cancel it
+                    0x18 | 0x1a => self.state = State::Ground,
+                    _ => {}
+                },
                 State::Osc => match b {
                     0x07 => self.finish(&mut found),
                     0x1b => self.state = State::OscEsc,
@@ -65,15 +114,21 @@ impl OscScanner {
                         self.finish(&mut found);
                     } else if b == b']' {
                         // ESC ] again: a new OSC starts
-                        self.state = State::Osc;
-                        self.buf.clear();
-                        self.overflow = false;
+                        self.start(State::Osc);
+                    } else if b == b'[' {
+                        self.start(State::Csi);
                     } else {
                         self.state = State::Ground;
                     }
                 }
             }
         }
+    }
+
+    fn start(&mut self, state: State) {
+        self.state = state;
+        self.buf.clear();
+        self.overflow = false;
     }
 
     fn push(&mut self, b: u8) {
@@ -84,17 +139,53 @@ impl OscScanner {
         }
     }
 
-    fn finish(&mut self, found: &mut impl FnMut(PathBuf)) {
+    fn finish(&mut self, found: &mut impl FnMut(Found)) {
         self.state = State::Ground;
         if self.overflow {
             return;
         }
-        if let Ok(text) = std::str::from_utf8(&self.buf)
-            && let Some(path) = parse_cwd_osc(text)
-        {
-            found(path);
+        let Ok(text) = std::str::from_utf8(&self.buf) else { return };
+        if let Some(path) = parse_cwd_osc(text) {
+            found(Found::Cwd(path));
+        } else if let Some(n) = parse_notify(text) {
+            found(n);
+        } else if let Some(rest) = text.strip_prefix("7501;") {
+            if rest.trim() == "?" {
+                found(Found::StatusQuery);
+            } else if let Some(r) = status::parse(rest) {
+                found(Found::Status(r));
+            }
+        } else if text == "133;A" || text.starts_with("133;A;") {
+            found(Found::Prompt);
         }
     }
+}
+
+/// A CSI's parameters (and intermediates) and final byte.
+fn finish_csi(params: &[u8], fin: u8, found: &mut impl FnMut(Found)) {
+    match fin {
+        b'h' | b'l' if params.first() == Some(&b'?') => {
+            if params[1..].split(|&b| b == b';').any(|p| p == b"9001") {
+                found(Found::Win32Input(fin == b'h'));
+            }
+        }
+        b'q' if params == b">" || params == b">0" => found(Found::XtVersion),
+        _ => {}
+    }
+}
+
+/// OSC 9;<text> (a notification unless it is one of ConEmu's numbered commands) and OSC 777;notify;<title>;<body>.
+fn parse_notify(body: &str) -> Option<Found> {
+    if let Some(rest) = body.strip_prefix("777;notify;") {
+        let (title, text) = rest.split_once(';').unwrap_or(("", rest));
+        return Some(Found::Notify { title: title.to_string(), body: text.to_string() });
+    }
+    let rest = body.strip_prefix("9;")?;
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if digits > 0 && (digits == rest.len() || rest.as_bytes()[digits] == b';') {
+        return None;
+    }
+    Some(Found::Notify { title: String::new(), body: rest.to_string() })
 }
 
 /// The folder an OSC body (what is between `ESC ]` and the terminator) reports, if it is a folder report.
@@ -203,16 +294,41 @@ pub fn normalize(path: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{OscScanner, parse_cwd_osc};
+    use super::{Found, OscScanner, parse_cwd_osc};
     use std::path::PathBuf;
 
-    fn scan(chunks: &[&[u8]]) -> Vec<PathBuf> {
+    fn found(chunks: &[&[u8]]) -> Vec<Found> {
         let mut s = OscScanner::new();
         let mut out = Vec::new();
         for c in chunks {
-            s.feed(c, |p| out.push(p));
+            s.feed(c, |f| out.push(f));
         }
         out
+    }
+
+    fn scan(chunks: &[&[u8]]) -> Vec<PathBuf> {
+        found(chunks).into_iter().filter_map(|f| if let Found::Cwd(p) = f { Some(p) } else { None }).collect()
+    }
+
+    #[test]
+    fn modes_notifications_and_status_are_found() {
+        // what ConPTY sends at its start and end, split across reads
+        let out = found(&[b"\x1b[c\x1b[?1004h\x1b[?90", b"01h hi \x1b[?1004;9001l"]);
+        assert_eq!(out, vec![Found::Win32Input(true), Found::Win32Input(false)]);
+        assert_eq!(found(&[b"\x1b[>q\x1b[>0q\x1b[>1q"]), vec![Found::XtVersion, Found::XtVersion]);
+        let out = found(&[b"\x1b]9;Build done\x07\x1b]9;4;1;50\x07\x1b]777;notify;Claude;Needs you\x1b\\"]);
+        assert_eq!(
+            out,
+            vec![
+                Found::Notify { title: String::new(), body: "Build done".into() },
+                Found::Notify { title: "Claude".into(), body: "Needs you".into() },
+            ]
+        );
+        let out = found(&[b"\x1b]7501;?\x1b\\\x1b]7501;state=working\x07\x1b]133;A\x07\x1b]7501;state=bogus\x07"]);
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0], Found::StatusQuery);
+        assert!(matches!(out[1], Found::Status(_)));
+        assert_eq!(out[2], Found::Prompt);
     }
 
     #[cfg(windows)]

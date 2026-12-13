@@ -25,6 +25,7 @@ mod links;
 mod mouse;
 mod osc;
 mod shells;
+mod status;
 mod view;
 #[cfg(test)]
 mod vt_tests;

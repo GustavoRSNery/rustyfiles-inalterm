@@ -190,11 +190,11 @@ fn folder_reports_are_found_across_chunks() {
     let mut found = Vec::new();
     let osc9 = b"pre\x1b]9;9;\"C:\\Users\\x\"\x1b\\post";
     for b in osc9 {
-        scanner.feed(std::slice::from_ref(b), |p| found.push(p));
+        scanner.feed(std::slice::from_ref(b), |f| if let crate::osc::Found::Cwd(p) = f { found.push(p) });
     }
-    scanner.feed(b"\x1b]7;file://host/C:/Temp/a%20b\x07", |p| found.push(p));
+    scanner.feed(b"\x1b]7;file://host/C:/Temp/a%20b\x07", |f| if let crate::osc::Found::Cwd(p) = f { found.push(p) });
     // other OSCs are not folder reports
-    scanner.feed(b"\x1b]0;title\x07\x1b]8;;https://x.io\x07", |p| found.push(p));
+    scanner.feed(b"\x1b]0;title\x07\x1b]8;;https://x.io\x07", |f| if let crate::osc::Found::Cwd(p) = f { found.push(p) });
     #[cfg(windows)]
     assert_eq!(found, vec![std::path::PathBuf::from(r"C:\Users\x"), std::path::PathBuf::from(r"C:\Temp\a b")]);
     #[cfg(not(windows))]

@@ -6,7 +6,11 @@ rustyfiles: its own title bar, the same palette and accent, and rustyfiles' Hype
 ## Features
 
 - **Terminal engine**: alacritty_terminal on ConPTY. 16, 256 and true colour, box drawing drawn as shapes, CJK and
-  emoji, mouse reports for TUI programs, bracketed paste, OSC 8 links, OSC 52 clipboard. Text is drawn as shaped runs,
+  emoji, mouse reports for TUI programs, bracketed paste, OSC 8 links, OSC 52 copy (never read).
+- **Keys as programs want them**: the kitty keyboard protocol for programs that ask for it (Shift+Enter, Ctrl+Shift
+  chords, releases), ConPTY's win32-input-mode otherwise (PSReadLine sees Shift+Enter as its own key), xterm's encoding
+  outside ConPTY. Replies to queries (DA1, DECRQM, colours, kitty flags, XTVERSION) go straight back from the PTY
+  thread. Text is drawn as shaped runs,
   never an element per cell; an idle window asks for no frames.
 - **Shells**: PowerShell 7, Windows PowerShell, cmd, Git Bash, Nushell and every WSL distribution, found on a
   background thread. Each shell reports its folder (OSC 7 / 9;9) so new tabs, splits and the file tree follow it.

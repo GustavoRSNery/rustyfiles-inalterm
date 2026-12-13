@@ -12,7 +12,7 @@ use alacritty_terminal::index::{Column, Direction, Line, Point as GridPoint, Sid
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::search::{Match, RegexSearch};
-use alacritty_terminal::term::{Config, TermMode};
+use alacritty_terminal::term::TermMode;
 use alacritty_terminal::vte::ansi::{ClearMode, CursorShape, CursorStyle as TermCursorStyle, Handler};
 use futures::StreamExt as _;
 use futures::channel::mpsc::UnboundedReceiver;
@@ -186,6 +186,9 @@ impl TerminalView {
         let focus_handle = cx.focus_handle();
         let subs = vec![
             cx.observe_global::<Theme>(|this, cx| {
+                if let Some(e) = &this.engine {
+                    *e.shared.theme.lock().unwrap() = Some(Theme::get(cx).terminal);
+                }
                 this.content_gen += 1;
                 cx.notify();
             }),
@@ -447,7 +450,7 @@ impl TerminalView {
             cx.notify();
             return;
         };
-        match Engine::spawn(&launch, size, self.cell_px) {
+        match Engine::spawn(&launch, size, self.cell_px, Some(Theme::get(cx).terminal)) {
             Ok((engine, rx)) => {
                 if !self.pending_input.is_empty() {
                     engine.write(std::mem::take(&mut self.pending_input));
@@ -497,6 +500,8 @@ impl TerminalView {
                     cx.emit(TerminalEvent::CwdChanged(path));
                 }
             }
+            // handled with the tab marks (step 6)
+            EngineEvent::Notify { .. } | EngineEvent::Status(_) | EngineEvent::Prompt => {}
             EngineEvent::Term(event) => match event {
                 Event::Wakeup | Event::MouseCursorDirty | Event::CursorBlinkingChange => self.content_gen += 1,
                 Event::Title(title) => {
@@ -603,12 +608,7 @@ impl TerminalView {
     fn apply_settings(&mut self, cx: &mut Context<Self>) {
         let settings = Settings::get(cx);
         if let Some(e) = &self.engine {
-            let config = Config {
-                scrolling_history: settings.scrollback as usize,
-                default_cursor_style: settings_cursor(settings),
-                ..Config::default()
-            };
-            e.term.lock().set_options(config);
+            e.term.lock().set_options(crate::engine::config(settings.scrollback as usize, settings_cursor(settings)));
         }
     }
 
@@ -1512,11 +1512,27 @@ impl TerminalView {
             cx.stop_propagation();
             return;
         }
-        if let Some(bytes) = keys::encode(ks, self.mode()) {
+        let event = if e.is_held { keys::KeyEvent::Repeat } else { keys::KeyEvent::Press };
+        if let Some(bytes) = keys::encode_event(ks, self.mode(), self.win32_input(), event) {
             self.marked_text = None;
             self.input(bytes, cx);
             cx.stop_propagation();
         }
+    }
+
+    /// Releases matter to programs that asked for them (kitty event reporting) and to ConPTY's win32-input-mode.
+    fn key_up(&mut self, e: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.find.is_some() || self.exited.is_some() {
+            return;
+        }
+        if let Some(bytes) = keys::encode_event(&e.keystroke, self.mode(), self.win32_input(), keys::KeyEvent::Release) {
+            self.write(bytes);
+            cx.stop_propagation();
+        }
+    }
+
+    fn win32_input(&self) -> bool {
+        self.engine.as_ref().is_some_and(|e| e.shared.win32_input.load(std::sync::atomic::Ordering::Relaxed))
     }
 
     // ---- find ------------------------------------------------------------------------------------------------------
@@ -1909,6 +1925,7 @@ impl Render for TerminalView {
             .overflow_hidden()
             .bg(bg)
             .on_key_down(cx.listener(Self::key_down))
+            .on_key_up(cx.listener(Self::key_up))
             .on_action(cx.listener(|this, _: &actions::Copy, _, cx| {
                 this.copy(cx);
             }))
