@@ -53,7 +53,8 @@ jobs:
           Copy-Item "$out/inalterm.exe", "$out/conpty.dll", "$out/OpenConsole.exe", LICENSE, README.md, THIRD-PARTY-NOTICES.md pack
           $zip = "inalterm-$v-${{ matrix.arch }}.zip"
           Compress-Archive -Path pack/* -DestinationPath $zip
-          (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() + "  $zip" | Out-File -Encoding ascii "$zip.sha256"
+          # (one LF-ended line, the way `sha256sum -c` reads it)
+          [IO.File]::WriteAllText("$PWD/$zip.sha256", (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() + "  $zip`n")
       - name: Install vpk
         # the same version as the velopack crate in Cargo.toml
         run: dotnet tool install -g vpk --version 1.2.161
