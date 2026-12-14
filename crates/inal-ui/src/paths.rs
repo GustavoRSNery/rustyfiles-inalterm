@@ -26,6 +26,11 @@ pub fn extensions_dir() -> PathBuf {
     data_dir().join("extensions")
 }
 
+/// `themes/`: themes made in inalterm (Zed theme files, one family each).
+pub fn themes_dir() -> PathBuf {
+    data_dir().join("themes")
+}
+
 /// Writes a file through a temporary next to it, so a crash never leaves half a file. Creates the folder.
 pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {

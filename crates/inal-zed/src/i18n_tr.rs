@@ -1,16 +1,21 @@
 //! inal-zed's Turkish texts, keyed by the English source text.
 
 pub static TR: &[(&str, &str)] = &[
+    ("Untitled", "Adsız"),
     ("Apply", "Uygula"),
     ("Built-in", "Yerleşik"),
     ("Can't reach Zed's library; showing the list saved {when}.", "Zed kütüphanesine ulaşılamıyor; {when} kaydedilen liste gösteriliyor."),
     ("Check the connection and try again. Installed themes keep working.", "Bağlantıyı denetleyip yeniden deneyin. Kurulu temalar çalışmaya devam eder."),
     ("Extensions", "Eklentiler"),
     ("Failed", "Başarısız"),
-    ("Icon Themes", "Simge Temaları"),
+    ("Icon themes", "Simge temaları"),
+    ("Updated {when}", "{when} güncellendi"),
+    ("In use", "Kullanımda"),
+    ("by {author}", "{author}"),
+    ("{n} downloads", "{n} indirme"),
+    ("themes and icons", "temalar ve simgeler"),
     ("Icons", "Simgeler"),
     ("Install a theme from the Themes tab and it shows up here.", "Temalar sekmesinden bir tema kurun, burada görünsün."),
-    ("Install to preview", "Önizleme için kurun"),
     ("Install", "Kur"),
     ("Installed", "Kurulu"),
     ("Installing… {pct}%", "Kuruluyor… %{pct}"),

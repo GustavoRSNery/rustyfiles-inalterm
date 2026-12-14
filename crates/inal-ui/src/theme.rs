@@ -36,6 +36,13 @@ pub struct TerminalColors {
 /// The names of the ANSI colours in order, as Zed's theme keys spell them (`terminal.ansi.<name>`).
 pub const ANSI_NAMES: [&str; 8] = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
 
+/// Relative luminance (WCAG) of a colour, 0..=1.
+pub fn luminance(c: Hsla) -> f32 {
+    let c = c.to_rgb();
+    let lin = |v: f32| if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+}
+
 fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
     let (a, b) = (a.to_rgb(), b.to_rgb());
     let l = |x: f32, y: f32| x + (y - x) * t;
@@ -46,7 +53,7 @@ impl TerminalColors {
     /// inalterm's own terminal colours, made to sit on rustyfiles' palette: the accent is the cursor and the
     /// selection, the background follows dark, light or black.
     pub fn for_palette(p: &Palette) -> Self {
-        let black_theme = p.window_bg == hex(0x000000);
+        let black_theme = Hsla { a: 1.0, ..p.window_bg } == hex(0x000000);
         let (fg, bg, ansi): (u32, u32, [u32; 16]) = if p.dark {
             (
                 0xE4E7EC,
@@ -204,8 +211,9 @@ impl Theme {
 
     fn recompute(&mut self, settings: &Settings) {
         let mut o = settings.overrides();
+        let black = o.theme.unwrap_or(self.sources.rf.theme) == ThemePref::Black;
         if let Some(z) = &self.zed
-            && o.theme.unwrap_or(self.sources.rf.theme) != ThemePref::Black
+            && !black
         {
             o.theme = Some(if z.dark { ThemePref::Dark } else { ThemePref::Light });
         }
@@ -220,22 +228,42 @@ impl Theme {
                 look.palette.window_bg.a = 1.0;
             }
         }
+        let accent = settings.accent_color().map(hex);
+        if let Some(a) = accent {
+            let p = &mut look.palette;
+            p.accent = a;
+            p.selection_border = Hsla { a: 0.55, ..a };
+            p.accent_text = if luminance(a) > 0.55 { Hsla { a: 0.9, ..hex(0x000000) } } else { hex(0xFFFFFF) };
+        }
         self.terminal = self
             .zed
             .as_ref()
             .and_then(|z| z.terminal)
             .unwrap_or_else(|| TerminalColors::for_palette(&look.palette));
-        if self.glass_shown && look.palette.window_bg != hex(0x000000) {
-            // Over HyperGlass the washes are the veil, at rustyfiles' strength (its HyperGlass "surface wash" default):
-            // the strength made for Mica would hide most of the live screen. Bars stay readable.
-            let surface = self.sources.rf.hg[4];
-            let p = &mut look.palette;
+        if let Some(a) = accent {
+            self.terminal.cursor = a;
+            self.terminal.selection = Hsla { a: 0.30, ..a };
+        }
+        let surface = settings.own_tint().unwrap_or(self.sources.rf.hg[4]);
+        let p = &mut look.palette;
+        if self.glass_shown {
+            // Over HyperGlass the washes are the veil, at rustyfiles' strength (its HyperGlass "surface wash" default,
+            // or inalterm's own tint): the strength made for Mica would hide most of the live screen. Bars stay
+            // readable. Black takes a deeper veil of black.
             let (w, c) = glass_washes(p.dark, surface);
+            let (w, c) = if black { ((w * 2.4).min(0.92), (c * 1.8).min(0.92)) } else { (w, c) };
             p.window_bg.a = w;
             p.content_bg.a = c;
             p.sidebar_bg.a = 0.0;
             p.titlebar_bg.a = 0.0;
             p.bar_bg = Hsla { a: glass_bar_wash(surface), ..p.card_bg };
+        } else if let Some(t) = settings.own_tint()
+            && look.material != WindowBackgroundAppearance::Opaque
+        {
+            // Mica and Acrylic: the tint scales the washes, 50 leaving them as they are
+            let k = f32::from(t) / 50.0;
+            p.window_bg.a = (p.window_bg.a * k).clamp(0.0, 0.95);
+            p.content_bg.a = (p.content_bg.a * k).clamp(0.0, 0.95);
         }
         self.look = look;
         self.fonts = Fonts::from_settings(settings);
@@ -396,6 +424,28 @@ mod tests {
         t.sources.mica_supported = false;
         t.recompute(&Settings::default());
         assert_eq!(t.terminal_background().a, 1.0);
+    }
+
+    #[test]
+    fn black_over_hyperglass_is_a_black_veil() {
+        let settings = Settings { theme: "black".into(), backdrop: "glass".into(), ..Default::default() };
+        let mut t = Theme::build(Sources { mica_supported: true, ..Default::default() }, &settings, true, false);
+        assert!(t.look.glass);
+        t.glass_shown = true;
+        t.recompute(&settings);
+        let w = t.look.palette.window_bg;
+        assert!(w.l < 0.001 && w.a > 0.0 && w.a < 0.95, "{w:?}");
+        assert!(t.terminal_background().a < 1.0);
+        assert!(t.terminal.background.l < 0.001);
+    }
+
+    #[test]
+    fn own_accent_and_tint() {
+        let settings = Settings { accent: "#FF0000".into(), tint: 0, backdrop: "mica".into(), ..Default::default() };
+        let t = Theme::build(Sources { mica_supported: true, ..Default::default() }, &settings, true, false);
+        assert_eq!(t.look.palette.accent, hex(0xFF0000));
+        assert_eq!(t.terminal.cursor, hex(0xFF0000));
+        assert_eq!(t.look.palette.window_bg.a, 0.0);
     }
 
     #[test]

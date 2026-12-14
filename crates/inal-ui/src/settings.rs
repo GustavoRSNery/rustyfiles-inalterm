@@ -49,6 +49,10 @@ pub struct Settings {
     pub zed_theme: String,
     /// The applied Zed icon theme ("" for the built-in icons).
     pub zed_icon_theme: String,
+    /// The accent as "#RRGGBB"; empty takes the theme's (or rustyfiles', or Windows').
+    pub accent: String,
+    /// How much colour lies over a see-through backdrop, 0..=100 (rustyfiles' "surface wash"); -1 follows rustyfiles.
+    pub tint: i32,
 }
 
 impl Default for Settings {
@@ -73,6 +77,8 @@ impl Default for Settings {
             show_hidden: true,
             zed_theme: String::new(),
             zed_icon_theme: String::new(),
+            accent: String::new(),
+            tint: -1,
         }
     }
 }
@@ -105,10 +111,25 @@ impl Settings {
         self.line_height = fix(self.line_height, 0.8, 3.0, d.line_height);
         self.terminal_opacity = fix(self.terminal_opacity, 0.0, 1.0, d.terminal_opacity);
         self.scrollback = self.scrollback.min(1_000_000);
+        self.tint = self.tint.clamp(-1, 100);
+        if self.accent_color().is_none() {
+            self.accent.clear();
+        }
         if self.font_family.trim().is_empty() {
             self.font_family = d.font_family;
         }
         self
+    }
+
+    /// The accent the user chose, as 0xRRGGBB.
+    pub fn accent_color(&self) -> Option<u32> {
+        let h = self.accent.trim().trim_start_matches('#');
+        (h.len() == 6).then(|| u32::from_str_radix(h, 16).ok()).flatten()
+    }
+
+    /// The tint the user chose (`None` follows rustyfiles).
+    pub fn own_tint(&self) -> Option<u8> {
+        u8::try_from(self.tint).ok()
     }
 
     pub fn to_toml(&self) -> String {
@@ -194,6 +215,15 @@ mod tests {
     fn numbers_are_clamped() {
         let s = Settings::parse("font_size = 500.0\nterminal_opacity = -1.0").unwrap();
         assert_eq!((s.font_size, s.terminal_opacity), (72.0, 0.0));
+    }
+
+    #[test]
+    fn accent_and_tint_are_checked() {
+        let s = Settings::parse("accent = \"#12AB4f\"\ntint = 400").unwrap();
+        assert_eq!(s.accent_color(), Some(0x12AB4F));
+        assert_eq!(s.own_tint(), Some(100));
+        let s = Settings::parse("accent = \"teal\"\ntint = -9").unwrap();
+        assert_eq!((s.accent.as_str(), s.own_tint()), ("", None));
     }
 
     #[test]

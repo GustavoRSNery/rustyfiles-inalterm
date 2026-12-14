@@ -769,6 +769,9 @@ impl Workspace {
             let id = shells::default_id(cx);
             shells::list(cx).iter().find(|s| s.id == id).map(|s| s.name.clone()).unwrap_or_else(|| t!("Terminal").to_string()).into()
         };
+        // gpui-kit's title bar never shrinks what it is given, so a narrow window would push the caption buttons out of
+        // sight: the bar gets exactly the room left of them, and drops what matters least as the window narrows.
+        let bar_w = (f32::from(window.viewport_size().width) - TITLE_LEFT_PAD - CAPTION_BUTTONS_W).max(0.);
         let bounds_slot = self.chevron_bounds.clone();
         let split_button = div()
             .flex()
@@ -793,7 +796,7 @@ impl Workspace {
                     .hover(|s| s.bg(p.hover))
                     .active(|s| s.bg(p.pressed))
                     .child(icon(names::NEW_TERMINAL, px(14.), p.text))
-                    .child(div().text_xs().text_color(p.text_secondary).child(default_name.clone()))
+                    .when(bar_w >= 760., |d| d.child(div().text_xs().text_color(p.text_secondary).child(default_name.clone())))
                     .tooltip(move |window, cx| {
                         inal_ui::widgets::tooltip(format!("{} · {}", t!("New tab"), default_name).into(), Some(hints::NEW_TAB.into()), window, cx)
                     })
@@ -832,11 +835,14 @@ impl Workspace {
         TitleBar::new().bg(p.titlebar_bg).border_color(Hsla { a: 0.0, ..p.divider }).child(
             div()
                 .flex()
-                .flex_1()
+                .flex_none()
+                .w(px(bar_w))
+                .min_w_0()
+                .overflow_hidden()
                 .h_full()
                 .items_center()
                 .justify_between()
-                .gap(px(12.))
+                .gap(px(if bar_w < 520. { 6. } else { 12. }))
                 .pr(px(8.))
                 .child(
                     div()
@@ -881,7 +887,7 @@ impl Workspace {
                                 ),
                         )
                         // the wordmark's viewBox is 4010 x 780 font units: 12 px high
-                        .child(svg().path(LOGO_WORDMARK).w(px(61.7)).h(px(12.)).flex_none().text_color(p.text)),
+                        .when(bar_w >= 560., |d| d.child(svg().path(LOGO_WORDMARK).w(px(61.7)).h(px(12.)).flex_none().text_color(p.text))),
                 )
                 .child(self.breadcrumb(cwd.as_deref(), shell.as_ref(), cx))
                 .child(
@@ -892,24 +898,24 @@ impl Workspace {
                         .gap(px(2.))
                         .child(split_button)
                         .child(div().w(px(6.)))
-                        .child(
+                        .when(bar_w >= 440., |d| d.child(
                             icon_button("split-right", names::SPLIT_RIGHT)
                                 .tooltip(t!("Split right"))
                                 .keys(hints::SPLIT_RIGHT)
                                 .on_click(cx.listener(|this, _, window, cx| this.split(SplitDirection::Right, window, cx))),
-                        )
-                        .child(
+                        ))
+                        .when(bar_w >= 440., |d| d.child(
                             icon_button("split-down", names::SPLIT_DOWN)
                                 .tooltip(t!("Split down"))
                                 .keys(hints::SPLIT_DOWN)
                                 .on_click(cx.listener(|this, _, window, cx| this.split(SplitDirection::Down, window, cx))),
-                        )
-                        .child(
+                        ))
+                        .when(bar_w >= 360., |d| d.child(
                             icon_button("palette", names::PALETTE)
                                 .tooltip(t!("Command palette"))
                                 .keys(hints::PALETTE)
                                 .on_click(cx.listener(|this, _, window, cx| this.toggle_palette(Mode::Commands, window, cx))),
-                        )
+                        ))
                         .child(
                             icon_button("settings", names::SETTINGS)
                                 .tooltip(t!("Settings"))
@@ -1276,6 +1282,10 @@ fn shell_rows(cx: &App) -> Vec<Row> {
         })
         .collect()
 }
+
+/// gpui-kit's title bar: its left padding on Windows, and the minimize, maximize and close buttons (34 px each).
+const TITLE_LEFT_PAD: f32 = 12.;
+const CAPTION_BUTTONS_W: f32 = 3. * 34.;
 
 impl Focusable for Workspace {
     fn focus_handle(&self, _: &App) -> FocusHandle {

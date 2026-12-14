@@ -10,6 +10,7 @@
 //! - Views that draw icons should re-render on `cx.observe_global::<ZedStore>(..)` (the icon theme changed).
 
 pub mod color;
+pub mod custom;
 pub mod extension;
 mod i18n_tr;
 mod icon_image;
@@ -25,10 +26,12 @@ use gpui_kit::{App, SharedString};
 
 pub use icon_image::icon_img;
 pub use icon_theme::IconTheme;
-pub use page::ExtensionsPage;
+pub use custom::{Draft, Role};
+pub use page::{ExtensionsPage, theme_thumb};
 pub use store::{
-    BUILTIN_ID, CatalogStatus, IconThemeEntry, Op, ThemeEntry, ZedStore, active_icon_theme, applied_theme, apply_icon_theme,
-    apply_theme, ensure_catalog, install, installed_icon_themes, installed_themes, preview_theme, refresh_catalog, remove,
+    BUILTIN_ID, CatalogStatus, IconThemeEntry, Op, ThemeEntry, USER_ID, ZedStore, active_icon_theme, applied_theme,
+    apply_icon_theme, apply_theme, delete_user_theme, draft_of, ensure_catalog, free_name, install, installed_icon_themes,
+    installed_themes, preview_draft, preview_theme, refresh_catalog, reload_user_themes, remove, save_user_theme,
 };
 pub use theme::Swatch;
 

@@ -90,12 +90,18 @@ text, never one element per cell, so a full screen of output costs about 0.07 ms
   </tr>
   <tr>
     <td>Every action is a few letters away in the <b>command palette</b> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>). Its theme picker shows each theme on the whole window as you arrow through it.</td>
-    <td><b>Settings</b> (<kbd>Ctrl</kbd>+<kbd>,</kbd>) apply as you change them: fonts, cursor, default shell, opacity over the glass, backdrop, animations, language.</td>
+    <td><b>Settings</b> (<kbd>Ctrl</kbd>+<kbd>,</kbd>) apply as you change them, on a live terminal sample at the top: fonts, cursor, accent, default shell, backdrop and how much tint lies over it, opacity, animations, language.</td>
   </tr>
 </table>
 
 **Zed themes and icon themes** install from Zed's extension registry (Extensions, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>)
-and apply to the whole window, terminal colours included.
+and apply to the whole window, terminal colours included. Each one shows a preview before you install it; rest on one
+of its themes to see it on the whole window, click it to install and use it.
+
+**Your own themes**: Settings › Look › New theme starts from what is on screen. Pick the window, text, accent and
+terminal colours and the 16 ANSI ones; the window follows as you go, and a contrast check flags hard-to-read text.
+A saved theme is an ordinary Zed theme file in `%APPDATA%\inalterm\themes`, so it can be shared or opened in Zed.
+Black works with every backdrop, HyperGlass included.
 
 ## One look with rustyfiles
 

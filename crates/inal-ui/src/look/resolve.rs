@@ -4,7 +4,7 @@
 use gpui_kit::WindowBackgroundAppearance;
 
 use super::accent::{AccentShades, from_color};
-use super::palette::{Palette, hex};
+use super::palette::{Palette, hex, hexa};
 use super::rf_settings::{Animations, Backdrop, RfLook, ThemePref};
 use super::theme_folder::{ThemeColors, apply_theme};
 
@@ -63,10 +63,16 @@ pub fn resolve(s: &Sources, o: &Overrides, system_dark: bool) -> Look {
         ThemePref::System if system_dark => Palette::dark(accent),
         ThemePref::System => Palette::light(accent),
     };
-    let opaque = black || backdrop == Backdrop::Solid || !s.mica_supported;
+    let opaque = backdrop == Backdrop::Solid || !s.mica_supported;
     if opaque && !black {
         // Windows 11's plain window colour, as rustyfiles' "Solid" material
         p.window_bg = if p.dark { hex(0x202020) } else { hex(0xF3F3F3) };
+    }
+    if black && !opaque {
+        // black glass: a deep black veil over the backdrop instead of a wall (HyperGlass thins it further, see
+        // `theme::glass_washes`)
+        p.window_bg = hexa(0x000000, 0.62);
+        p.content_bg = hexa(0x000000, 0.55);
     }
     apply_theme(&mut p, &s.theme);
     let material = if opaque {
@@ -111,8 +117,18 @@ mod tests {
     }
 
     #[test]
-    fn black_is_opaque_whatever_the_backdrop() {
+    fn black_keeps_the_glass() {
         let l = r(&with(RfLook { theme: ThemePref::Black, backdrop: Backdrop::Glass, ..Default::default() }), false);
+        assert!(l.glass);
+        assert_eq!(l.material, WindowBackgroundAppearance::MicaBackdrop);
+        let w = l.palette.window_bg;
+        assert!(w.l < 0.001 && w.a < 1.0 && w.a > 0.3, "a black veil: {w:?}");
+        assert_eq!(l.palette.text, hex(0xFFFFFF));
+    }
+
+    #[test]
+    fn black_on_solid_is_opaque_black() {
+        let l = r(&with(RfLook { theme: ThemePref::Black, backdrop: Backdrop::Solid, ..Default::default() }), false);
         assert_eq!(l.material, WindowBackgroundAppearance::Opaque);
         assert_eq!(l.palette.window_bg, hex(0x000000));
         assert!(!l.glass);
