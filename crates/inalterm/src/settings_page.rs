@@ -1298,7 +1298,7 @@ impl Render for SettingsPage {
             r(self, t!("Scrollback"), Some(t!("Lines each terminal keeps")), scrollback),
         ];
         let tree_rows = vec![
-            r(self, t!("Open at start"), Some(t!("Otherwise the logo or Ctrl+B opens it")), tree_at_start),
+            r(self, t!("Open at start"), Some(t!("Otherwise the logo or Ctrl+Shift+B opens it")), tree_at_start),
             r(self, t!("Follow the terminal's folder"), None, follow),
             r(self, t!("Show hidden files"), Some(t!("Dimmed when shown")), hidden),
         ];

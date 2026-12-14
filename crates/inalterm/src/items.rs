@@ -77,7 +77,9 @@ impl PaneItem for TerminalItem {
     }
 
     fn badge(&self, cx: &App) -> Option<TabBadge> {
-        Some(match self.term(cx).read(cx).activity()? {
+        let term = self.term(cx).read(cx);
+        Some(match term.activity()? {
+            Activity::Working(None) if term.is_claude() => TabBadge::Sparkle(inal_term::sparkle_now()),
             Activity::Working(p) => TabBadge::Working(p),
             Activity::Waiting => TabBadge::Waiting,
             Activity::Done { fade } => TabBadge::Done(fade),

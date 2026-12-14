@@ -2,7 +2,8 @@
 //!
 //! - working-folder reports: OSC 7 (`file://host/path`), OSC 9;9 (Windows Terminal's `9;9;"C:\path"`) and
 //!   OSC 1337;CurrentDir= (iTerm2);
-//! - notifications: OSC 9;<text> (not the ConEmu `9;<n>;…` commands) and OSC 777;notify;<title>;<body>;
+//! - notifications: OSC 9;<text> (not the ConEmu `9;<n>;…` commands), OSC 777;notify;<title>;<body> and kitty's
+//!   OSC 99 (title and body, sent in parts or at once);
 //! - OSC 7501 program status reports and its query, OSC 133;A prompt marks (they end `working` records);
 //! - win32-input-mode on and off (`CSI ? 9001 h/l`, which ConPTY sends) and XTVERSION (`CSI > q`).
 //!
@@ -45,6 +46,8 @@ pub struct OscScanner {
     state: State,
     buf: Vec<u8>,
     overflow: bool,
+    /// An OSC 99 notification sent in parts, waiting for its last one.
+    kitty: Option<Kitty99>,
 }
 
 impl Default for OscScanner {
@@ -55,7 +58,7 @@ impl Default for OscScanner {
 
 impl OscScanner {
     pub fn new() -> Self {
-        Self { state: State::Ground, buf: Vec::new(), overflow: false }
+        Self { state: State::Ground, buf: Vec::new(), overflow: false, kitty: None }
     }
 
     /// Scans a chunk and calls `found` with what it finds.
@@ -147,6 +150,11 @@ impl OscScanner {
         let Ok(text) = std::str::from_utf8(&self.buf) else { return };
         if let Some(path) = parse_cwd_osc(text) {
             found(Found::Cwd(path));
+        } else if let Some(rest) = text.strip_prefix("99;") {
+            let rest = rest.to_string();
+            if let Some(n) = self.kitty_part(&rest) {
+                found(n);
+            }
         } else if let Some(n) = parse_notify(text) {
             found(n);
         } else if let Some(rest) = text.strip_prefix("7501;") {
@@ -158,6 +166,49 @@ impl OscScanner {
         } else if text == "133;A" || text.starts_with("133;A;") {
             found(Found::Prompt);
         }
+    }
+}
+
+/// A kitty notification being put together: its id, title and body.
+#[derive(Debug, Default)]
+struct Kitty99 {
+    id: String,
+    title: String,
+    body: String,
+}
+
+impl OscScanner {
+    /// One OSC 99 (kitty's desktop notification): `99;<key=value:…>;<payload>`. `p=title` (the default) or `p=body`
+    /// says which the payload is, `e=1` that it is base64, `d=0` that more parts of the same `i` follow. Icons, buttons
+    /// and queries (`p=icon`, `p=?`…) are not shown. Returns the notification once its last part is in.
+    fn kitty_part(&mut self, rest: &str) -> Option<Found> {
+        let (meta, payload) = rest.split_once(';').unwrap_or((rest, ""));
+        let (mut id, mut done, mut body, mut base64) = (String::new(), true, false, false);
+        for kv in meta.split(':').filter(|kv| !kv.is_empty()) {
+            let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+            match k {
+                "i" => id = v.chars().take(64).collect(),
+                "d" => done = v != "0",
+                "e" => base64 = v == "1",
+                "p" => match v {
+                    "title" => body = false,
+                    "body" => body = true,
+                    _ => return None,
+                },
+                _ => {}
+            }
+        }
+        let text = if base64 { crate::status::text(payload, 8192, 4096)? } else { payload.chars().filter(|c| !c.is_control()).take(4096).collect() };
+        let mut n = match self.kitty.take() {
+            Some(k) if k.id == id => k,
+            _ => Kitty99 { id, ..Default::default() },
+        };
+        if body { n.body.push_str(&text) } else { n.title.push_str(&text) }
+        if !done {
+            self.kitty = Some(n);
+            return None;
+        }
+        (!n.title.is_empty() || !n.body.is_empty()).then_some(Found::Notify { title: n.title, body: n.body })
     }
 }
 
@@ -316,6 +367,14 @@ mod tests {
         let out = found(&[b"\x1b[c\x1b[?1004h\x1b[?90", b"01h hi \x1b[?1004;9001l"]);
         assert_eq!(out, vec![Found::Win32Input(true), Found::Win32Input(false)]);
         assert_eq!(found(&[b"\x1b[>q\x1b[>0q\x1b[>1q"]), vec![Found::XtVersion, Found::XtVersion]);
+        let kitty = found(&[b"\x1b]99;;Done\x1b\\\x1b]99;i=1:d=0;Claude\x07\x1b]99;i=1:p=body;Needs you\x07\x1b]99;p=icon;x\x07"]);
+        assert_eq!(
+            kitty,
+            vec![
+                Found::Notify { title: "Done".into(), body: String::new() },
+                Found::Notify { title: "Claude".into(), body: "Needs you".into() },
+            ]
+        );
         let out = found(&[b"\x1b]9;Build done\x07\x1b]9;4;1;50\x07\x1b]777;notify;Agent;Needs you\x1b\\"]);
         assert_eq!(
             out,

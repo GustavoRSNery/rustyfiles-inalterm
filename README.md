@@ -43,13 +43,19 @@ lot. inalterm is built around what they need:
 
 - **Keys arrive as the program expects them.** The kitty keyboard protocol for programs that ask for it, so
   <kbd>Shift</kbd>+<kbd>Enter</kbd> makes a new line and <kbd>Ctrl</kbd>+<kbd>Shift</kbd> chords arrive intact.
-  ConPTY's win32-input-mode for everything else, so PowerShell's own key handlers keep working.
+  ConPTY's win32-input-mode for everything else, so PowerShell's own key handlers keep working. In a terminal,
+  <kbd>Tab</kbd>, <kbd>Shift</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>B</kbd> and <kbd>Ctrl</kbd>+<kbd>C</kbd> are
+  always the program's, and <kbd>Alt</kbd>+arrows reach it when there is no pane that way.
+- **The wheel speaks the program's language.** A program that takes the mouse gets one report per wheel notch, as in
+  Windows Terminal, and decides itself how far that goes.
 - **Images paste.** <kbd>Ctrl</kbd>+<kbd>V</kbd> with an image on the clipboard pastes the path of a PNG made from it,
   in about 44 ms for a 4K screenshot. Copied files paste as their paths. <kbd>Alt</kbd>+<kbd>V</kbd> goes to the program
   untouched.
 - **Tabs tell you who needs you.** A program's OSC 7501 status shows on its tab: a spinner while it works, a dot while
-  it waits for you, a check that fades once you have seen it. A bell or an OSC 9 / OSC 777 notification from a tab you
-  are not looking at marks it, and the taskbar button flashes while inalterm is in the background.
+  it waits for you, a check that fades once you have seen it. A bell or an OSC 9 / OSC 777 / OSC 99 notification from
+  a tab you are not looking at marks it, and the taskbar button flashes while inalterm is in the background. Claude
+  Code sends its notifications by name to a few terminals only; set `"preferredNotifChannel": "iterm2"` in its settings
+  and they reach inalterm too.
 - **Colour from the first line.** Every shell starts with a fresh user environment, the way Windows Terminal does, so a
   `NO_COLOR` or another terminal's variables left in the parent process never reach your shell.
 - **Long sessions stay fluid.** Output is read in large batches, text is shaped after the terminal lock is released,
@@ -144,15 +150,16 @@ Settings are kept in `%APPDATA%\inalterm`.
 | <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> | next / previous tab |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>PgDn</kbd> / <kbd>PgUp</kbd> | move the tab right / left |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> | maximize or restore the pane |
-| <kbd>Ctrl</kbd>+<kbd>B</kbd> | file tree on or off (or click the logo); <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> focuses it |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> | file tree on or off (or click the logo); <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> focuses it |
 | <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd> | terminal font bigger / smaller / reset |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | find in the terminal |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> | copy / paste (<kbd>Ctrl</kbd>+<kbd>C</kbd> copies when there is a selection) |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> or <kbd>F1</kbd> | command palette |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | command palette (<kbd>F1</kbd> too, outside a terminal) |
 | <kbd>Ctrl</kbd>+<kbd>,</kbd> | settings |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> | extensions |
 
-Every other key goes to the shell.
+Every other key goes to the shell. In a terminal <kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>B</kbd>,
+<kbd>Ctrl</kbd>+<kbd>W</kbd> and <kbd>F1</kbd> are always the program's.
 
 ## Build from source
 

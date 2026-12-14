@@ -50,7 +50,7 @@ fn valid_id(id: &str) -> bool {
 
 /// Decodes base64 (standard alphabet, padding optional) to one line of text: `None` when it is not base64, not UTF-8,
 /// too long or has a control character.
-fn text(v: &str, max_encoded: usize, max_decoded: usize) -> Option<String> {
+pub(crate) fn text(v: &str, max_encoded: usize, max_decoded: usize) -> Option<String> {
     if v.len() > max_encoded {
         return None;
     }

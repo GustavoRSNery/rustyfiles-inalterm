@@ -88,7 +88,9 @@ fn main() {
                                 0 => p.split(SplitDirection::Right, item("cmd", cx), window, cx),
                                 1 => p.split(SplitDirection::Down, item("bash", cx), window, cx),
                                 2 => p.add_tab(item("wsl: Ubuntu", cx), window, cx),
-                                3 => p.focus_direction(SplitDirection::Left, window, cx),
+                                3 => {
+                                    p.focus_direction(SplitDirection::Left, window, cx);
+                                }
                                 4 => p.add_tab(item("node", cx), window, cx),
                                 5 => p.toggle_zoom(cx),
                                 6 => p.toggle_zoom(cx),

@@ -29,7 +29,7 @@ pub static TR: &[(&str, &str)] = &[
     ("Focus pane on the right", "Sağdaki bölmeye geç"),
     ("Follow Windows", "Windows'u izle"),
     ("Open at start", "Açılışta açık olsun"),
-    ("Otherwise the logo or Ctrl+B opens it", "Kapalıysa logo ya da Ctrl+B açar"),
+    ("Otherwise the logo or Ctrl+Shift+B opens it", "Kapalıysa logo ya da Ctrl+Shift+B açar"),
     ("Show or hide the file tree", "Dosya ağacını göster ya da gizle"),
     ("Follow the terminal's folder", "Terminalin klasörünü izle"),
     ("How much the terminal covers the backdrop", "Terminalin arka planı ne kadar örttüğü"),

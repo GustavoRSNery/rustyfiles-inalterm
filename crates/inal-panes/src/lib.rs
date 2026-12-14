@@ -59,11 +59,16 @@ pub trait PaneItem: 'static {
     }
 }
 
+/// Claude's own colour, for Claude Code's star.
+const CLAUDE: Hsla = Hsla { h: 15.0 / 360.0, s: 0.63, l: 0.59, a: 1.0 };
+
 /// What a tab's mark shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TabBadge {
     /// A spinner; with a progress (0..=100), an arc that fills.
     Working(Option<u8>),
+    /// Claude Code at work: its own star, `glyph` being the frame to show, in Claude's colour.
+    Sparkle(&'static str),
     /// An accent dot: the program waits for the user.
     Waiting,
     /// A check, at `opacity` (it fades once seen).
@@ -111,6 +116,9 @@ impl TabBadge {
                     )
                     .into_any_element()
             }
+            TabBadge::Sparkle(glyph) => slot()
+                .child(div().text_size(px(13.)).line_height(px(14.)).font_weight(FontWeight::BOLD).text_color(CLAUDE).child(glyph))
+                .into_any_element(),
             TabBadge::Waiting => slot()
                 .child(
                     div()
@@ -620,12 +628,17 @@ impl PaneGroup {
     }
 
     /// Moves the focus to the neighbouring pane in `dir` (by where the panes are on screen).
-    pub fn focus_direction(&mut self, dir: SplitDirection, window: &mut Window, cx: &mut Context<Self>) {
+    /// Moves to the pane in direction `dir`. False when there is none that way (the key can go to the terminal).
+    pub fn focus_direction(&mut self, dir: SplitDirection, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let now = self.now();
         let bounds = self.geom.borrow().bounds.unwrap_or(Rect::new(0.0, 0.0, 1200.0, 800.0));
         let rects = self.tree.layout(bounds, now, GAP).targets();
-        if let Some(next) = neighbor(&rects, self.active, dir) {
-            self.activate_pane(next, window, cx);
+        match neighbor(&rects, self.active, dir) {
+            Some(next) => {
+                self.activate_pane(next, window, cx);
+                true
+            }
+            None => false,
         }
     }
 
@@ -1188,7 +1201,7 @@ impl PaneGroup {
     }
 
     fn any_spinner(&self) -> bool {
-        self.panes.iter().flat_map(|p| p.tabs.iter()).any(|t| matches!(t.badge, Some(TabBadge::Working(None))))
+        self.panes.iter().flat_map(|p| p.tabs.iter()).any(|t| matches!(t.badge, Some(TabBadge::Working(None) | TabBadge::Sparkle(_))))
     }
 
     fn render_tab_bar(
@@ -1215,10 +1228,11 @@ impl PaneGroup {
             window.request_animation_frame();
         }
         if self.badge_tick.is_none() && self.any_spinner() {
-            // ten steps a second: a spinner needs no more, and every frame would repaint the whole window
+            // about eight steps a second (Claude Code's star changes as often): a spinner needs no more, and every
+            // frame would repaint the whole window
             self.badge_tick = Some(cx.spawn(async move |this, cx| {
                 loop {
-                    cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
+                    cx.background_executor().timer(std::time::Duration::from_millis(120)).await;
                     let go = this.update(cx, |this, cx| {
                         let spin = this.any_spinner();
                         if spin {

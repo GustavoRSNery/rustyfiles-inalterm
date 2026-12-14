@@ -39,7 +39,7 @@ pub struct Settings {
     pub copy_on_select: bool,
     /// Lines of history each terminal keeps.
     pub scrollback: u32,
-    /// The file tree is open when a window starts (off by default: the logo or Ctrl+B opens it).
+    /// The file tree is open when a window starts (off by default: the logo or Ctrl+Shift+B opens it).
     pub show_file_tree: bool,
     /// The file tree follows the active terminal's folder.
     pub follow_cwd: bool,

@@ -422,6 +422,12 @@ impl TerminalView {
         from_status.or(self.attention.map(|since| Activity::Attention { since }))
     }
 
+    /// Whether the program reporting its status is Claude Code (its OSC 7501 `app`, else the title it set).
+    pub fn is_claude(&self) -> bool {
+        let app = self.status.summary().and_then(|r| r.app.as_deref()).unwrap_or("");
+        app.to_ascii_lowercase().contains("claude") || self.title.to_lowercase().contains("claude")
+    }
+
     /// Marks the terminal as wanting a look (the app calls this for a bell or notification in a tab not in view).
     pub fn set_attention(&mut self, cx: &mut Context<Self>) {
         self.attention = Some(Instant::now());
@@ -612,10 +618,9 @@ impl TerminalView {
                 }
                 Event::PtyWrite(text) => self.write(text.into_bytes()),
                 Event::ClipboardStore(_, text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-                Event::ClipboardLoad(_, format) => {
-                    let text = cx.read_from_clipboard().and_then(|i| i.text()).unwrap_or_default();
-                    self.write(format(&text).into_bytes());
-                }
+                // OSC 52 reads go unanswered, as in Windows Terminal: any program (or a file that is merely printed)
+                // could otherwise take the clipboard. Writes (copying) are honoured.
+                Event::ClipboardLoad(..) => {}
                 Event::ColorRequest(index, format) => {
                     let theme = Theme::get(cx).terminal;
                     let color = match &self.engine {
@@ -1411,7 +1416,9 @@ impl TerminalView {
         let reports = mode.intersects(TermMode::MOUSE_MODE) && !e.modifiers.shift;
         let alt_scroll = mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) && !e.modifiers.shift;
         if (reports || alt_scroll) && self.exited.is_none() {
-            self.wheel_rest += lines;
+            // A program that takes the mouse gets one report per wheel notch, as in Windows Terminal and xterm: it
+            // decides how far a notch goes. GPUI's lines are notches times Windows' "lines per notch" setting.
+            self.wheel_rest += if reports { lines / wheel_lines_per_notch() } else { lines };
             let whole = self.wheel_rest.trunc() as i32;
             if whole == 0 {
                 return;
@@ -1589,7 +1596,9 @@ impl TerminalView {
 
         let alt_screen = self.mode().contains(TermMode::ALT_SCREEN);
         let handled = match key {
-            "c" if ctrl_shift => {
+            // copies the selection; with nothing selected a program that speaks the kitty keyboard protocol gets it
+            // (Claude Code copies its own selection with it; in xterm's encoding it would be ctrl-c, an interrupt)
+            "c" if ctrl_shift && (self.has_selection() || !self.mode().intersects(TermMode::KITTY_KEYBOARD_PROTOCOL)) => {
                 self.copy(cx);
                 true
             }
@@ -2078,6 +2087,24 @@ impl Render for TerminalView {
             .when(show_overlay, |d| d.child(self.render_exit_overlay(overlay_v, cx)))
             .when(find_v > 0.01 || self.find.is_some(), |d| d.child(self.render_find_bar(find_v, cx)))
     }
+}
+
+/// How many lines Windows scrolls per wheel notch (Settings › Mouse), 3 unless set otherwise.
+#[cfg(windows)]
+fn wheel_lines_per_notch() -> f32 {
+    use windows::Win32::UI::WindowsAndMessaging::{SPI_GETWHEELSCROLLLINES, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
+    let mut lines: u32 = 3;
+    // SAFETY: the call writes one u32 into `lines`.
+    let ok = unsafe {
+        SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, Some(&mut lines as *mut u32 as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0))
+    };
+    // 0 turns the wheel off and u32::MAX means "a page"; neither is a count to divide by
+    if ok.is_ok() && (1..=100).contains(&lines) { lines as f32 } else { 3.0 }
+}
+
+#[cfg(not(windows))]
+fn wheel_lines_per_notch() -> f32 {
+    3.0
 }
 
 #[cfg(test)]

@@ -47,8 +47,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-n", NewWindow, c),
         KeyBinding::new("ctrl-shift-w", ClosePane, c),
         KeyBinding::new("ctrl-w", ClosePane, c),
-        // a terminal keeps ctrl-w for the shell (its exit pill still closes with it)
-        KeyBinding::new("ctrl-w", NoAction, Some(inal_term::KEY_CONTEXT)),
         // Windows Terminal: alt-shift-plus / alt-shift-minus; the shifted key differs per layout, so all spellings
         KeyBinding::new("alt-shift-=", SplitRight, c),
         KeyBinding::new("alt-shift-+", SplitRight, c),
@@ -81,6 +79,12 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl--", ZoomOut, c),
         KeyBinding::new("ctrl-0", ZoomReset, c),
     ]);
+    // In a terminal these keys belong to the program (a shell, Claude Code): the window's bindings for them stand
+    // down there. ctrl-w is the shell's (the exit pill still closes with it); tab and shift-tab complete and cycle
+    // modes (gpui-kit's root moves the focus with them); ctrl-c interrupts (the root copies a UI selection with it);
+    // ctrl-b backgrounds a command in Claude Code (ctrl-shift-b still toggles the file tree); f1 is a program's help.
+    let t = Some(inal_term::KEY_CONTEXT);
+    cx.bind_keys(["ctrl-w", "tab", "shift-tab", "ctrl-c", "ctrl-b", "f1"].map(|k| KeyBinding::new(k, NoAction, t)));
 }
 
 /// The key text for a binding as shown in tooltips and the palette (gpui's spelling, `widgets::kbd_hint` draws it).
@@ -97,7 +101,7 @@ pub mod hints {
     pub const NEXT_TAB: &str = "ctrl-tab";
     pub const PREV_TAB: &str = "ctrl-shift-tab";
     pub const ZOOM: &str = "ctrl-shift-enter";
-    pub const TOGGLE_SIDEBAR: &str = "ctrl-b";
+    pub const TOGGLE_SIDEBAR: &str = "ctrl-shift-b";
     pub const FILE_TREE: &str = "ctrl-shift-e";
     pub const SETTINGS: &str = "ctrl-,";
     pub const EXTENSIONS: &str = "ctrl-shift-x";

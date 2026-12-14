@@ -60,6 +60,22 @@ pub mod actions {
     );
 }
 
+/// Claude Code's working mark, one frame after another: it grows from a dot to a full star and back, as Claude Code
+/// draws it in a title. `frame` counts from any start.
+pub fn sparkle(frame: u64) -> &'static str {
+    const FRAMES: [&str; 10] = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
+    FRAMES[(frame % FRAMES.len() as u64) as usize]
+}
+
+/// How long a sparkle frame shows.
+pub const SPARKLE_STEP: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// The sparkle frame for now.
+pub fn sparkle_now() -> &'static str {
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    sparkle((ms / SPARKLE_STEP.as_millis()) as u64)
+}
+
 /// The key context the terminal's actions live in.
 pub const KEY_CONTEXT: &str = "Terminal";
 

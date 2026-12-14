@@ -71,6 +71,9 @@ pub struct Workspace {
     glass: Glass,
     /// The backdrop last put on the window: (HyperGlass wanted, material).
     applied: Option<(bool, WindowBackgroundAppearance)>,
+    /// The window title last set, and whether its Claude Code star is being animated.
+    title_shown: String,
+    title_animating: bool,
     /// The HyperGlass look last handed to the engine (rustyfiles' hg_* settings).
     glass_look: Option<([u8; 5], bool)>,
     /// When the taskbar button was last flashed for a terminal (at most every few seconds).
@@ -197,6 +200,8 @@ impl Workspace {
             resizing_sidebar: false,
             glass: Glass::default(),
             applied: None,
+            title_shown: String::new(),
+            title_animating: false,
             glass_look: None,
             last_flash: None,
             save_task: None,
@@ -351,8 +356,52 @@ impl Workspace {
         if changed && let Some(cwd) = term.read(cx).cwd() {
             self.tree.update(cx, |tree, cx| tree.follow_cwd(cwd, cx));
         }
-        let title = term.read(cx).title();
-        window.set_window_title(&format!("{title} — inalterm"));
+        self.refresh_title(window, cx);
+    }
+
+    /// The window's title: the active terminal's, with Claude Code's star in front while it works (turning, as it does
+    /// in a title on macOS) or waits for the user. Set only when it changes.
+    fn refresh_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use inal_term::Activity;
+        let Some(term) = self.active_terminal(cx) else { return };
+        let t = term.read(cx);
+        let activity = if t.is_claude() { t.activity() } else { None };
+        let working = matches!(activity, Some(Activity::Working(_)));
+        let mark = match activity {
+            Some(Activity::Working(_)) => Some(inal_term::sparkle_now()),
+            Some(Activity::Waiting) => Some("✳"),
+            _ => None,
+        };
+        let title = match mark {
+            Some(m) => format!("{m} {} — inalterm", t.title()),
+            None => format!("{} — inalterm", t.title()),
+        };
+        if title != self.title_shown {
+            window.set_window_title(&title);
+            self.title_shown = title;
+        }
+        if working && !self.title_animating {
+            self.title_animating = true;
+            cx.spawn_in(window, async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(inal_term::SPARKLE_STEP).await;
+                    let go = this.update_in(cx, |ws, window, cx| {
+                        // (title_animating stays set here, so refresh_title starts no second loop)
+                        ws.refresh_title(window, cx);
+                        let on = ws.active_terminal(cx).is_some_and(|t| {
+                            let t = t.read(cx);
+                            t.is_claude() && matches!(t.activity(), Some(inal_term::Activity::Working(_)))
+                        });
+                        ws.title_animating = on;
+                        on
+                    });
+                    if !matches!(go, Ok(true)) {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
     }
 
     fn on_panes(&mut self, _: &Entity<PaneGroup>, e: &PaneGroupEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -396,8 +445,7 @@ impl Workspace {
         match e {
             TerminalEvent::TitleChanged => {
                 if is_active {
-                    let title = term.read(cx).title();
-                    window.set_window_title(&format!("{title} — inalterm"));
+                    self.refresh_title(window, cx);
                 }
                 cx.notify();
             }
@@ -427,6 +475,9 @@ impl Workspace {
                 let wants_look = matches!(term.read(cx).activity(), Some(Activity::Waiting | Activity::Done { fade: 1.0 } | Activity::Error { fade: 1.0 }));
                 if wants_look && !window.is_window_active() {
                     self.flash(window);
+                }
+                if is_active {
+                    self.refresh_title(window, cx);
                 }
                 cx.notify();
             }
@@ -851,7 +902,7 @@ impl Workspace {
                         .items_center()
                         .gap(px(6.))
                         .child(
-                            // the logo's mark is the file tree's button (Ctrl+B); the wordmark stays part of the drag area
+                            // the logo's mark is the file tree's button (Ctrl+Shift+B); the wordmark stays part of the drag area
                             div()
                                 .id("logo")
                                 .occlude()
@@ -1334,10 +1385,10 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &keys::SplitDown, window, cx| this.split(SplitDirection::Down, window, cx)))
             .on_action(cx.listener(|this, _: &keys::SplitLeft, window, cx| this.split(SplitDirection::Left, window, cx)))
             .on_action(cx.listener(|this, _: &keys::SplitUp, window, cx| this.split(SplitDirection::Up, window, cx)))
-            .on_action(cx.listener(|this, _: &keys::FocusLeft, window, cx| this.panes.update(cx, |p, cx| p.focus_direction(SplitDirection::Left, window, cx))))
-            .on_action(cx.listener(|this, _: &keys::FocusRight, window, cx| this.panes.update(cx, |p, cx| p.focus_direction(SplitDirection::Right, window, cx))))
-            .on_action(cx.listener(|this, _: &keys::FocusUp, window, cx| this.panes.update(cx, |p, cx| p.focus_direction(SplitDirection::Up, window, cx))))
-            .on_action(cx.listener(|this, _: &keys::FocusDown, window, cx| this.panes.update(cx, |p, cx| p.focus_direction(SplitDirection::Down, window, cx))))
+            .on_action(cx.listener(|this, _: &keys::FocusLeft, window, cx| this.focus_or_pass(SplitDirection::Left, window, cx)))
+            .on_action(cx.listener(|this, _: &keys::FocusRight, window, cx| this.focus_or_pass(SplitDirection::Right, window, cx)))
+            .on_action(cx.listener(|this, _: &keys::FocusUp, window, cx| this.focus_or_pass(SplitDirection::Up, window, cx)))
+            .on_action(cx.listener(|this, _: &keys::FocusDown, window, cx| this.focus_or_pass(SplitDirection::Down, window, cx)))
             .on_action(cx.listener(|this, _: &keys::NextTab, window, cx| this.panes.update(cx, |p, cx| p.activate_next_tab(window, cx))))
             .on_action(cx.listener(|this, _: &keys::PrevTab, window, cx| this.panes.update(cx, |p, cx| p.activate_prev_tab(window, cx))))
             .on_action(cx.listener(|this, _: &keys::MoveTabLeft, _, cx| this.panes.update(cx, |p, cx| p.move_active_tab(-1, cx))))
@@ -1444,6 +1495,14 @@ impl Render for Workspace {
 }
 
 impl Workspace {
+    /// Alt+arrow: the pane that way, else the key goes on to the terminal (as in Windows Terminal), where Claude Code
+    /// and shells have their own uses for it.
+    fn focus_or_pass(&mut self, dir: SplitDirection, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.panes.update(cx, |p, cx| p.focus_direction(dir, window, cx)) {
+            cx.propagate();
+        }
+    }
+
     /// Does a terminal action on the active terminal (the keyboard was on a page) and gives it the keyboard.
     fn with_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>, f: impl FnOnce(&mut TerminalView, &mut Context<TerminalView>)) {
         let Some(t) = self.active_terminal(cx) else { return };
