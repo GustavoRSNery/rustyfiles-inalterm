@@ -123,6 +123,7 @@ fn looks_like_path(s: &str) -> bool {
 
 /// The file or folder a path candidate names, if it exists: relative paths are taken from `cwd`.
 pub fn resolve_path(text: &str, cwd: Option<&Path>) -> Option<PathBuf> {
+    let text = &expand_env(text);
     let expanded = if let Some(rest) = text.strip_prefix("~/").or_else(|| text.strip_prefix("~\\")) {
         let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
         PathBuf::from(home).join(rest)
@@ -138,6 +139,32 @@ pub fn resolve_path(text: &str, cwd: Option<&Path>) -> Option<PathBuf> {
     full.exists().then_some(full)
 }
 
+/// `%NAME%` replaced by that environment variable (`%LOCALAPPDATA%\rustyfiles`, as Windows' own dialogs and many
+/// tools print paths). A name that is not set stays as written.
+fn expand_env(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('%') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        match after.find('%') {
+            Some(close) if close > 0 && !after[..close].contains(['\\', '/', ' ']) => {
+                match std::env::var(&after[..close]) {
+                    Ok(v) => out.push_str(&v),
+                    Err(_) => out.push_str(&rest[open..open + close + 2]),
+                }
+                rest = &after[close + 1..];
+            }
+            _ => {
+                out.push('%');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// How many folders a search below the terminal's folder looks into at most.
 pub const SEARCH_BUDGET: usize = 20_000;
 
@@ -147,6 +174,7 @@ pub fn worth_searching_below(text: &str) -> bool {
     let p = Path::new(text);
     !p.is_absolute()
         && !text.starts_with('~')
+        && !text.starts_with('%')
         && !text.starts_with("..")
         && !text.starts_with("\\")
         && p.components().filter(|c| matches!(c, std::path::Component::Normal(_))).count() >= 2
@@ -187,7 +215,16 @@ pub fn find_below(cwd: &Path, rel: &str, budget: usize) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Candidate, find, find_below, resolve_path, worth_searching_below};
+    use super::{Candidate, expand_env, find, find_below, resolve_path, worth_searching_below};
+
+    #[test]
+    fn environment_variables_in_a_path() {
+        let local = std::env::var("LOCALAPPDATA").unwrap();
+        assert_eq!(expand_env("%LOCALAPPDATA%\\rustyfiles"), format!("{local}\\rustyfiles"));
+        assert_eq!(expand_env("%NOT_SET_HERE_X%\\a"), "%NOT_SET_HERE_X%\\a");
+        assert_eq!(expand_env("100% sure"), "100% sure");
+        assert_eq!(resolve_path("%LOCALAPPDATA%", None), Some(std::path::PathBuf::from(&local)));
+    }
 
     #[test]
     fn a_relative_path_is_found_in_a_folder_below() {
