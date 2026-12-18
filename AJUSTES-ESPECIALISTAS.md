@@ -23,3 +23,7 @@ Projeto: **inalterm** (add-on Terminal, fork de gelenmedya/inalterm). Versão av
 ## Já verificado e sem problema
 
 Sem telemetria, sem exfiltração, sem keylogger, sem strings ofuscadas, sem blobs suspeitos. Hash do zip publicado confere com o catálogo.
+
+## Status em 18/12/2026
+
+Todos os itens estão pendentes; nenhuma mudança de código foi feita neste fork. Em uso interno o add-on roda como está (v0.1.7, sha256 conferido com o catálogo).
