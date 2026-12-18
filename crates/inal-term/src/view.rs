@@ -1592,6 +1592,9 @@ impl TerminalView {
             _ => {
                 let result = match candidate {
                     Candidate::Url(u) => Some(LinkTarget::Url(u)),
+                    Candidate::Web(a) => Some(
+                        links::resolve_path(&a, self.cwd.as_deref()).map(LinkTarget::Path).unwrap_or_else(|| LinkTarget::Url(format!("https://{a}"))),
+                    ),
                     Candidate::Path(p) => {
                         let found = links::resolve_path(&p, self.cwd.as_deref()).map(LinkTarget::Path);
                         if found.is_none() && links::worth_searching_below(&p) {
