@@ -103,19 +103,24 @@ impl PaneItem for TerminalItem {
 
     fn persist_id(&self, cx: &App) -> Option<String> {
         let t = self.term(cx).read(cx);
-        Some(terminal_key(t.shell().map(|s| s.id.as_str()).unwrap_or(""), t.cwd().as_deref()))
+        Some(terminal_key(t.shell().map(|s| s.id.as_str()).unwrap_or(""), t.cwd().as_deref(), t.session_id()))
     }
 }
 
-/// A terminal as saved in a layout: "terminal|<shell id>|<folder>" (a Windows path never holds '|').
-pub fn terminal_key(shell: &str, cwd: Option<&Path>) -> String {
-    format!("terminal|{shell}|{}", cwd.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default())
+/// A terminal as saved in a layout: "terminal|<shell id>|<folder>|<session>" (a Windows path never holds '|'; the
+/// session host's id lets the next start take a still running shell over after a restart).
+pub fn terminal_key(shell: &str, cwd: Option<&Path>, session: Option<String>) -> String {
+    let cwd = cwd.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    match session {
+        Some(id) => format!("terminal|{shell}|{cwd}|{id}"),
+        None => format!("terminal|{shell}|{cwd}"),
+    }
 }
 
 /// What a saved layout key is.
 #[derive(Debug, PartialEq)]
 pub enum Saved {
-    Terminal { shell: String, cwd: Option<PathBuf> },
+    Terminal { shell: String, cwd: Option<PathBuf>, session: Option<String> },
     Settings,
     Extensions,
 }
@@ -126,11 +131,12 @@ pub fn parse_key(key: &str) -> Option<Saved> {
         "extensions" => return Some(Saved::Extensions),
         _ => {}
     }
-    let mut parts = key.splitn(3, '|');
+    let mut parts = key.splitn(4, '|');
     (parts.next()? == "terminal").then_some(())?;
     let shell = parts.next().unwrap_or("").to_string();
     let cwd = parts.next().filter(|c| !c.is_empty()).map(PathBuf::from);
-    Some(Saved::Terminal { shell, cwd })
+    let session = parts.next().filter(|s| !s.is_empty()).map(String::from);
+    Some(Saved::Terminal { shell, cwd, session })
 }
 
 /// A page (settings, extensions) shown in a tab.
@@ -170,9 +176,11 @@ mod tests {
 
     #[test]
     fn keys_round_trip() {
-        let k = terminal_key("wsl:Ubuntu", Some(Path::new(r"C:\a b\c")));
-        assert_eq!(parse_key(&k), Some(Saved::Terminal { shell: "wsl:Ubuntu".into(), cwd: Some(PathBuf::from(r"C:\a b\c")) }));
-        assert_eq!(parse_key(&terminal_key("", None)), Some(Saved::Terminal { shell: String::new(), cwd: None }));
+        let k = terminal_key("wsl:Ubuntu", Some(Path::new(r"C:\a b\c")), None);
+        assert_eq!(parse_key(&k), Some(Saved::Terminal { shell: "wsl:Ubuntu".into(), cwd: Some(PathBuf::from(r"C:\a b\c")), session: None }));
+        assert_eq!(parse_key(&terminal_key("", None, None)), Some(Saved::Terminal { shell: String::new(), cwd: None, session: None }));
+        let k = terminal_key("pwsh", Some(Path::new(r"C:\x")), Some("0.1.3-a-b#42".into()));
+        assert_eq!(parse_key(&k), Some(Saved::Terminal { shell: "pwsh".into(), cwd: Some(PathBuf::from(r"C:\x")), session: Some("0.1.3-a-b#42".into()) }));
         assert_eq!(parse_key("settings"), Some(Saved::Settings));
         assert_eq!(parse_key("nonsense"), None);
     }

@@ -35,6 +35,10 @@ gpui_kit::actions!(
         ZoomOut,
         ZoomReset,
         Quit,
+        /// Restarts inalterm; running programs keep running.
+        Restart,
+        /// Applies the downloaded update and restarts; running programs keep running.
+        RestartToUpdate,
     ]
 );
 

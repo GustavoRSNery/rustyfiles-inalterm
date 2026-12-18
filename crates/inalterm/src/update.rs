@@ -42,10 +42,28 @@ pub fn check_in_background() {
                     Ok(_) => {}
                     Err(e) => log::warn!("update check: {e}"),
                 }
+                // downloaded now or by an earlier run that could not apply it: the window offers a restart
+                *PENDING.lock().unwrap() = um.get_update_pending_restart();
                 std::thread::sleep(EVERY);
             }
         })
         .ok();
+}
+
+/// A downloaded update waiting to be applied.
+static PENDING: std::sync::Mutex<Option<velopack::VelopackAsset>> = std::sync::Mutex::new(None);
+
+/// The version of a downloaded update, while one waits.
+pub fn pending_version() -> Option<String> {
+    PENDING.lock().unwrap().as_ref().map(|a| a.Version.clone())
+}
+
+/// Asks Velopack to apply the downloaded update once this process has ended, and start inalterm again after it
+/// (the session host is not in the install folder: its shells keep running through the update).
+pub fn apply_when_closed() -> Result<(), String> {
+    let asset = PENDING.lock().unwrap().clone().ok_or("no update is waiting")?;
+    let um = manager().ok_or("not an installed copy")?;
+    um.wait_exit_then_apply_updates(&asset, true, true, Vec::<String>::new()).map_err(|e| e.to_string())
 }
 
 /// The Velopack install this copy belongs to. `INALTERM_UPDATE_FEED` names a local folder of packed releases to update

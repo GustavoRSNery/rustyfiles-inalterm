@@ -124,7 +124,8 @@ inalterm also runs on its own, without rustyfiles: it then uses its own settings
 [`inalterm-win-Setup.exe`](https://github.com/gelenmedya/inalterm/releases/latest/download/inalterm-win-Setup.exe)
 ([`inalterm-win-arm64-Setup.exe`](https://github.com/gelenmedya/inalterm/releases/latest/download/inalterm-win-arm64-Setup.exe)
 on ARM). It installs inalterm for your user only, without asking for administrator rights, and adds it to the Start
-menu. New versions download in the background and are applied the next time you start inalterm. Remove it from
+menu. New versions download in the background; **Restart to update** in the status bar applies one without ending
+anything that runs in inalterm (see below), or it is applied the next time you start inalterm. Remove it from
 **Settings › Apps** in Windows.
 
 **From rustyfiles.** Open **Settings › Add-ons**, find **inalterm** (marked experimental) and click Install. rustyfiles
@@ -137,6 +138,19 @@ This copy does not update itself. Keep `conpty.dll` and `OpenConsole.exe` next t
 ConPTY.
 
 Settings are kept in `%APPDATA%\inalterm`.
+
+### Updates that end nothing
+
+Shells run in a small background process, the session host, not in the window. **Restart to update** (or **Restart
+inalterm** in the command palette) lets every terminal go to the host, applies the update, and opens the same windows
+again in about a second; each terminal takes its shell back with its recent output, and a program in the middle of
+something, Claude Code included, carries on. Full-screen programs (vim, Claude Code's full-screen mode) are drawn
+again for the new window.
+
+The host runs from its own copy in `%LOCALAPPDATA%\inalterm-host`, outside the install folder, and listens on a pipe
+only your user can open. Each build has its own host: new tabs go to the newest, a terminal taken over stays with
+the host that started it, and an older host ends with its last shell. Closing a window still ends its shells, as
+before. `INALTERM_NO_HOST=1` keeps every shell in the window's own process.
 
 ## Keys
 

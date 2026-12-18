@@ -102,6 +102,8 @@ pub enum Start {
     Folder(Option<PathBuf>),
     /// The saved layout, else a terminal in the home folder.
     Restore,
+    /// A window a restart handed over: its place and its layout (terminals take their sessions over).
+    Layout { layout: inal_panes::SerializedLayout, window: Option<state::SavedWindow> },
 }
 
 impl Workspace {
@@ -110,6 +112,7 @@ impl Workspace {
         let (cwd, layout) = match start {
             Start::Folder(cwd) => (cwd.filter(|p| p.is_dir()), None),
             Start::Restore => (None, state.layout.clone()),
+            Start::Layout { layout, .. } => (None, Some(layout)),
         };
 
         // the panes: the saved layout when there is one, else one terminal
@@ -211,6 +214,7 @@ impl Workspace {
         for m in made.borrow_mut().drain(..) {
             this.adopt(m, window, cx);
         }
+        crate::handoff::register(window.window_handle(), cx.weak_entity(), cx);
         this.sync_active(window, cx);
         this.sync_icon_theme(cx);
         this.sync_backdrop(window, cx);
@@ -571,6 +575,16 @@ impl Workspace {
                 this.state.save();
             });
         }));
+    }
+
+    /// Lets every terminal of this window go to the session host (kept for the next start) and says where the window
+    /// is and what it shows, for a restart.
+    pub fn hand_off(&mut self, window: &mut Window, cx: &mut Context<Self>) -> crate::handoff::HandoffWindow {
+        for t in self.live_terms().map(|(_, t)| t).collect::<Vec<_>>() {
+            t.read(cx).detach(crate::handoff::KEEP_SECS);
+        }
+        self.save_state(window, cx);
+        crate::handoff::HandoffWindow { window: self.state.window, layout: self.panes.read(cx).serialize(cx) }
     }
 
     fn save_state(&mut self, window: &Window, cx: &App) {
@@ -1097,6 +1111,27 @@ impl Workspace {
                     .flex_none()
                     .items_center()
                     .gap(px(8.))
+                    .when_some(crate::update::pending_version(), |d, v| {
+                        d.child(
+                            div()
+                                .id("update-ready")
+                                .flex()
+                                .items_center()
+                                .gap(px(5.))
+                                .h(px(18.))
+                                .px(px(7.))
+                                .rounded(px(5.))
+                                .bg(Hsla { a: 0.16, ..p.accent })
+                                .text_color(p.text)
+                                .cursor_pointer()
+                                .hover(|s| s.bg(Hsla { a: 0.26, ..p.accent }))
+                                .child(icon(IconName::CircleArrowUp, px(11.), p.accent))
+                                .child(inal_ui::i18n::fill(t!("Restart to update to {version}"), &[("version", &v)]))
+                                .tooltip(|window, cx| inal_ui::widgets::tooltip(t!("Running programs keep running").into(), None, window, cx))
+                                .on_click(|_, window, cx| window.dispatch_action(Box::new(keys::RestartToUpdate), cx)),
+                        )
+                        .child(dot())
+                    })
                     .when_some(grid, |d, g| d.child(g).child(dot()))
                     .child(div().flex().items_center().gap(px(4.)).child(icon(IconName::Palette, px(11.), p.text_tertiary)).child(theme_name))
                     .child(dot())
@@ -1260,9 +1295,9 @@ fn make_extensions(window: &mut Window, cx: &mut App) -> (Box<dyn PaneItem>, Mad
 /// An item from a saved layout. A terminal whose folder is gone starts in the home folder.
 fn make_saved(key: &str, made: &Rc<std::cell::RefCell<Vec<Made>>>, window: &mut Window, cx: &mut App) -> Option<Box<dyn PaneItem>> {
     let (item, m) = match parse_key(key)? {
-        Saved::Terminal { shell, cwd } => {
+        Saved::Terminal { shell, cwd, session } => {
             let shell = (!shell.is_empty()).then(|| inal_term::pick_shell(&shell)).flatten();
-            make_terminal(SpawnOptions { shell, cwd: cwd.filter(|c| c.is_dir()), ..Default::default() }, window, cx)
+            make_terminal(SpawnOptions { shell, cwd: cwd.filter(|c| c.is_dir()), attach: session, ..Default::default() }, window, cx)
         }
         Saved::Settings => make_settings(window, cx),
         Saved::Extensions => make_extensions(window, cx),
@@ -1323,8 +1358,16 @@ fn command_rows(cx: &App) -> Vec<Row> {
         Row::new(t!("Scroll to top"), IconName::ArrowUpToLine, a(Box::new(term::ScrollToTop))),
         Row::new(t!("Scroll to bottom"), IconName::ArrowDownToLine, a(Box::new(term::ScrollToBottom))),
         Row::new(t!("Restart shell"), IconName::RotateCcw, a(Box::new(term::Restart))).keywords("restart respawn"),
+        Row::new(t!("Restart inalterm"), IconName::RefreshCw, a(Box::new(keys::Restart))).keywords("restart inalterm relaunch reload keep running programs sessions"),
         Row::new(t!("Quit"), IconName::Power, a(Box::new(keys::Quit))).keywords("exit close app"),
     ]);
+    if let Some(v) = crate::update::pending_version() {
+        rows.insert(
+            0,
+            Row::new(inal_ui::i18n::fill(t!("Restart to update to {version}"), &[("version", &v)]), IconName::CircleArrowUp, a(Box::new(keys::RestartToUpdate)))
+                .keywords("update upgrade new version"),
+        );
+    }
     rows
 }
 
@@ -1404,6 +1447,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &keys::ToggleSidebar, window, cx| this.toggle_sidebar(window, cx)))
             .on_action(cx.listener(|this, _: &keys::FocusFileTree, window, cx| this.focus_tree(window, cx)))
             .on_action(cx.listener(|this, _: &keys::OpenSettings, window, cx| this.open_settings(window, cx)))
+            // (after this window's update ends: the restart goes into every window, this one included)
+            .on_action(|_: &keys::Restart, _, cx| cx.defer(|cx| crate::handoff::restart(false, cx)))
+            .on_action(|_: &keys::RestartToUpdate, _, cx| cx.defer(|cx| crate::handoff::restart(true, cx)))
             .on_action(cx.listener(|this, _: &keys::OpenExtensions, window, cx| this.open_extensions(window, cx)))
             .on_action(cx.listener(|this, _: &keys::CommandPalette, window, cx| this.toggle_palette(Mode::Commands, window, cx)))
             .on_action(cx.listener(|this, _: &keys::SelectTheme, window, cx| this.toggle_palette(Mode::Themes, window, cx)))

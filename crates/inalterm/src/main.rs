@@ -4,6 +4,7 @@
 
 mod app;
 mod args;
+mod handoff;
 mod glass;
 mod i18n_tr;
 mod items;
@@ -49,6 +50,12 @@ impl AssetSource for Assets {
 }
 
 fn main() {
+    // the session host: no window, no update hooks (it runs from its own copy, outside the install folder)
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some(inal_term::host::ARG) {
+        inal_term::host::run(&std::env::args().nth(2).unwrap_or_else(inal_term::host::build));
+        return;
+    }
     // Velopack's install hooks, and a downloaded update applied before anything opens (see update.rs)
     update::startup();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
@@ -65,6 +72,8 @@ fn main() {
         Some(cwd) => app::Start::Folder(Some(cwd)),
         None => app::Start::Restore,
     };
+    // windows a restart handed over (not when rustyfiles opens a folder: they wait for the next plain start)
+    let handed_over = if matches!(start, app::Start::Restore) { handoff::take() } else { None };
 
     gpui_kit::application().with_assets(Assets).run(move |cx| {
         // Inal Sans (Cal Sans UI, renamed), embedded so it need not be installed
@@ -95,7 +104,15 @@ fn main() {
         })
         .detach();
 
-        open_main_window(start, cx);
+        // a restart (an update) hands its windows over: each comes back where it was, its shells still running
+        match handed_over {
+            Some(h) => {
+                for w in h.windows {
+                    open_main_window(app::Start::Layout { layout: w.layout, window: w.window }, cx);
+                }
+            }
+            None => open_main_window(start, cx),
+        }
         cx.activate(true);
         update::check_in_background();
     });
@@ -117,9 +134,12 @@ pub fn open_main_window(start: app::Start, cx: &mut App) {
             }
         })
         .collect();
-    // a second window opens a little lower and to the right of the saved place
-    let offset = if cx.windows().is_empty() { 0. } else { 28. * cx.windows().len() as f32 };
-    let place = saved.window.and_then(|w| state::fit(&w, &screens).map(|r| (r, w.maximized)));
+    // a second window opens a little lower and to the right of the saved place; a handed over one where it was
+    let (offset, placed) = match &start {
+        app::Start::Layout { window, .. } => (0., *window),
+        _ => (if cx.windows().is_empty() { 0. } else { 28. * cx.windows().len() as f32 }, saved.window),
+    };
+    let place = placed.and_then(|w| state::fit(&w, &screens).map(|r| (r, w.maximized)));
     let window_bounds = match place {
         Some((r, maximized)) => {
             let b = Bounds::new(point(px(r.x + offset), px(r.y + offset)), size(px(r.w), px(r.h)));

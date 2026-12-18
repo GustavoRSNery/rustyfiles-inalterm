@@ -449,6 +449,17 @@ impl TerminalView {
         }
     }
 
+    /// This terminal's session in the session host (as a layout saves it), when the host runs its shell.
+    pub fn session_id(&self) -> Option<String> {
+        self.engine.as_ref().and_then(|e| e.session())
+    }
+
+    /// Leaves the shell running in the session host for `keep_secs`, for a window after this one to take over
+    /// (an update restarting inalterm). False when the shell runs in this process.
+    pub fn detach(&self, keep_secs: u32) -> bool {
+        self.engine.as_ref().is_some_and(|e| e.detach(keep_secs))
+    }
+
     pub fn exited(&self) -> Option<Option<i32>> {
         self.exited
     }
@@ -531,7 +542,20 @@ impl TerminalView {
             cx.notify();
             return;
         };
-        match Engine::spawn(&launch, size, self.cell_px, Some(Theme::get(cx).terminal)) {
+        // a session a window detached is taken over (once); when it is gone, a new shell starts
+        #[cfg(windows)]
+        let attached = self.opts.attach.take().and_then(|session| {
+            Engine::attach(&session, launch.scrollback, launch.cursor, size, self.cell_px, Some(Theme::get(cx).terminal))
+                .inspect_err(|e| log::info!("session {session} is gone ({e}); starting a new shell"))
+                .ok()
+        });
+        #[cfg(not(windows))]
+        let attached = None;
+        let started = match attached {
+            Some(a) => Ok(a),
+            None => Engine::spawn(&launch, size, self.cell_px, Some(Theme::get(cx).terminal)),
+        };
+        match started {
             Ok((engine, rx)) => {
                 if !self.pending_input.is_empty() {
                     engine.write(std::mem::take(&mut self.pending_input));
