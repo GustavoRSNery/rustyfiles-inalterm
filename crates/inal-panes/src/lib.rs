@@ -106,10 +106,10 @@ impl TabBadge {
                                     None => (turn.fract() * std::f32::consts::TAU, std::f32::consts::TAU * 0.7),
                                 };
                                 // the track, then the arc
-                                if progress.is_some() {
-                                    if let Some(ring) = arc(c, r, 0.0, std::f32::consts::TAU) {
-                                        window.paint_path(ring, Hsla { a: 0.25, ..muted });
-                                    }
+                                if progress.is_some()
+                                    && let Some(ring) = arc(c, r, 0.0, std::f32::consts::TAU)
+                                {
+                                    window.paint_path(ring, Hsla { a: 0.25, ..muted });
                                 }
                                 if let Some(part) = arc(c, r, start, sweep) {
                                     window.paint_path(part, accent);
