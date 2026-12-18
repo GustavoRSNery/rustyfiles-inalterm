@@ -889,7 +889,9 @@ mod tests {
     #[test]
     fn the_pipe_is_per_user_session_protocol_and_build() {
         let n = pipe_name("0.1.3-ab-cd").unwrap();
-        assert!(n.starts_with(&format!(r"\\.\pipe\inalterm-host-{PROTOCOL}-")) && n.ends_with("-0.1.3-ab-cd"), "{n}");
+        // an elevated process (a CI runner, an administrator window) has a host of its own
+        let end = if elevated() { "-0.1.3-ab-cd-admin" } else { "-0.1.3-ab-cd" };
+        assert!(n.starts_with(&format!(r"\\.\pipe\inalterm-host-{PROTOCOL}-")) && n.ends_with(end), "{n}");
         assert_ne!(n, pipe_name("0.1.4-ab-cd").unwrap());
     }
 
