@@ -87,9 +87,13 @@ pub fn restart(update: bool, cx: &mut App) {
     cx.quit();
 }
 
-/// Starts this exe again, on its own (not a child of this process, which is about to end).
+/// Starts inalterm again, on its own (not a child of this process, which is about to end): a newer add-on copy next to
+/// this one when rustyfiles installed one, else this exe.
 fn start_again() -> std::io::Result<()> {
-    let exe = std::env::current_exe()?;
+    let exe = match crate::update::newer_sibling() {
+        Some((_, exe)) => exe,
+        None => std::env::current_exe()?,
+    };
     let mut cmd = std::process::Command::new(exe);
     #[cfg(windows)]
     {
