@@ -103,6 +103,8 @@ pub struct Fonts {
     pub mono_size: f32,
     /// Line height as a multiple of `mono_size`.
     pub line_height: f32,
+    /// The weight of the terminal's plain text (the `font_weight` setting); bold is this much heavier than normal.
+    pub mono_weight: f32,
 }
 
 /// The alpha of `window_bg` and `content_bg` over HyperGlass for rustyfiles' "surface wash" (0..=100), as its
@@ -144,11 +146,14 @@ impl Fonts {
             mono_fallbacks: fallbacks,
             mono_size: s.font_size,
             line_height: s.line_height,
+            mono_weight: s.font_weight_value(),
         }
     }
 
     /// The terminal font at the given weight and style, with its fallbacks.
     pub fn mono(&self, weight: FontWeight, style: FontStyle) -> Font {
+        // the setting moves every weight by the same step: normal text at the chosen weight, bold above it
+        let weight = FontWeight((weight.0 + self.mono_weight - 400.).clamp(100., 900.));
         Font {
             family: self.mono_family.clone(),
             // no ligatures in a terminal: `!=` must stay two cells

@@ -93,6 +93,8 @@ pub struct SpawnOptions {
     pub env: Vec<(String, String)>,
     /// A session of the session host to take over (a window detached it); when it is gone a new shell starts.
     pub attach: Option<String>,
+    /// A name the user gave the tab (kept in place of the program's title).
+    pub name: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

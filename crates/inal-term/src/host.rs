@@ -121,7 +121,26 @@ fn fnv(s: &str) -> u64 {
 fn pipe_name(build: &str) -> io::Result<String> {
     static ID: OnceLock<Result<(String, u32), String>> = OnceLock::new();
     let (sid, session) = ID.get_or_init(|| identity().map_err(|e| e.to_string())).clone().map_err(io::Error::other)?;
-    Ok(format!(r"\\.\pipe\inalterm-host-{PROTOCOL}-{session}-{:016x}-{build}", fnv(&sid)))
+    // an elevated window has a host of its own: its shells run as administrator, and no other window may reach them
+    let admin = if elevated() { "-admin" } else { "" };
+    Ok(format!(r"\\.\pipe\inalterm-host-{PROTOCOL}-{session}-{:016x}-{build}{admin}", fnv(&sid)))
+}
+
+/// Whether this process runs elevated (as administrator).
+pub fn elevated() -> bool {
+    static E: OnceLock<bool> = OnceLock::new();
+    *E.get_or_init(|| unsafe {
+        use windows::Win32::Security::{TOKEN_ELEVATION, TokenElevation};
+        let mut token = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
+            return false;
+        }
+        let token = Owned(token);
+        let mut e = TOKEN_ELEVATION::default();
+        let mut len = 0u32;
+        GetTokenInformation(token.0, TokenElevation, Some((&mut e as *mut TOKEN_ELEVATION).cast()), std::mem::size_of::<TOKEN_ELEVATION>() as u32, &mut len).is_ok()
+            && e.TokenIsElevated != 0
+    })
 }
 
 /// This build's name: its version, size and time, as the host folder and the pipe spell it.
@@ -536,7 +555,9 @@ struct PipeSecurity {
 impl PipeSecurity {
     fn new() -> io::Result<PipeSecurity> {
         let (sid, _) = identity()?;
-        let sddl = wide(OsStr::new(&format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)")));
+        // elevated: a high integrity label, so a process of this user that is not elevated can neither read nor write it
+        let label = if elevated() { "S:(ML;;NWNR;;;HI)" } else { "" };
+        let sddl = wide(OsStr::new(&format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY){label}")));
         let mut sd = PSECURITY_DESCRIPTOR::default();
         unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(PCWSTR(sddl.as_ptr()), SDDL_REVISION_1, &mut sd, None)? };
         let sa = SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd.0, bInheritHandle: false.into() };

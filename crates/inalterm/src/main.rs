@@ -3,6 +3,7 @@
 //! inalterm: a terminal built with GPUI, an add-on of rustyfiles.
 
 mod app;
+mod admin;
 mod args;
 mod handoff;
 mod glass;

@@ -79,7 +79,10 @@ text, never one element per cell, so a full screen of output costs about 0.07 ms
 ## Splits, tabs and a file tree
 
 - **Splits** open and close on a spring, dividers drag (double-click evens them), and a pane can be maximized.
-- **Tabs** drag between panes and onto a pane's edge to make a new split.
+- **Tabs** drag between panes and onto a pane's edge to make a new split. Double-click one to give it a name of its
+  own, which stays whatever title the program sets (empty goes back to the program's).
+- **As administrator**: "New window as administrator" in the palette opens an elevated window in the same folder,
+  its shells in an elevated session host no other window can reach.
 - **The file tree** follows the active terminal's folder, watches the disk, and renames, creates, deletes to the
   Recycle Bin and copies paths. Drag a file onto a terminal, or in from File Explorer, to type its quoted path.
 - **Shells**: PowerShell 7, Windows PowerShell, cmd, Git Bash, Nushell and every WSL distribution, found on their own.
@@ -96,7 +99,7 @@ text, never one element per cell, so a full screen of output costs about 0.07 ms
   </tr>
   <tr>
     <td>Every action is a few letters away in the <b>command palette</b> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>). Its theme picker shows each theme on the whole window as you arrow through it.</td>
-    <td><b>Settings</b> (<kbd>Ctrl</kbd>+<kbd>,</kbd>) apply as you change them, on a live terminal sample at the top: fonts, cursor, accent, default shell, backdrop and how much tint lies over it, opacity, animations, language.</td>
+    <td><b>Settings</b> (<kbd>Ctrl</kbd>+<kbd>,</kbd>) apply as you change them, on a live terminal sample at the top: fonts and their weight, cursor, accent, default shell, backdrop and how much tint lies over it, opacity, animations, language (English, Turkish, Simplified Chinese).</td>
   </tr>
 </table>
 

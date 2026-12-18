@@ -376,9 +376,10 @@ impl Workspace {
             Some(Activity::Waiting) => Some("✳"),
             _ => None,
         };
+        let admin = if crate::admin::elevated() { t!("Administrator: ") } else { "" };
         let title = match mark {
-            Some(m) => format!("{m} {} — inalterm", t.title()),
-            None => format!("{} — inalterm", t.title()),
+            Some(m) => format!("{m} {admin}{} — inalterm", t.title()),
+            None => format!("{admin}{} — inalterm", t.title()),
         };
         if title != self.title_shown {
             window.set_window_title(&title);
@@ -426,6 +427,7 @@ impl Workspace {
                 self.panes.update(cx, |p, cx| p.close_item(pane, item, true, window, cx));
             }
             PaneGroupEvent::LayoutChanged => self.save_soon(cx),
+            PaneGroupEvent::RenameRequested => self.rename_tab(window, cx),
         }
     }
 
@@ -656,6 +658,25 @@ impl Workspace {
             Cmd::Theme(name) => inal_zed::apply_theme(&name, cx),
             Cmd::IconTheme(name) => inal_zed::apply_icon_theme(&name, cx),
             Cmd::Open(mode) => self.toggle_palette(mode, window, cx),
+            Cmd::RenameTab(name) => {
+                if let Some(t) = self.active_terminal(cx) {
+                    t.update(cx, |t, cx| t.set_name(Some(name), cx));
+                    self.save_soon(cx);
+                }
+            }
+        }
+    }
+
+    /// Asks for a name for the active terminal's tab (the palette, with the current name filled in).
+    fn rename_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(t) = self.active_terminal(cx) else { return };
+        let current = t.read(cx).name().map(|n| n.to_string()).unwrap_or_default();
+        if self.palette.as_ref().is_some_and(|p| p.read(cx).mode() == Mode::Rename) {
+            return;
+        }
+        self.toggle_palette(Mode::Rename, window, cx);
+        if let Some(p) = &self.palette {
+            p.update(cx, |p, cx| p.set_query(&current, window, cx));
         }
     }
 
@@ -665,6 +686,8 @@ fn palette_rows(mode: Mode, cx: &App) -> Vec<Row> {
         match mode {
             Mode::Commands => command_rows(cx),
             Mode::Shells => shell_rows(cx),
+            // the palette makes its own row from what is typed
+            Mode::Rename => Vec::new(),
             Mode::Themes => {
                 let applied = inal_zed::applied_theme(cx);
                 let mut rows = vec![{
@@ -1295,9 +1318,9 @@ fn make_extensions(window: &mut Window, cx: &mut App) -> (Box<dyn PaneItem>, Mad
 /// An item from a saved layout. A terminal whose folder is gone starts in the home folder.
 fn make_saved(key: &str, made: &Rc<std::cell::RefCell<Vec<Made>>>, window: &mut Window, cx: &mut App) -> Option<Box<dyn PaneItem>> {
     let (item, m) = match parse_key(key)? {
-        Saved::Terminal { shell, cwd, session } => {
+        Saved::Terminal { shell, cwd, session, name } => {
             let shell = (!shell.is_empty()).then(|| inal_term::pick_shell(&shell)).flatten();
-            make_terminal(SpawnOptions { shell, cwd: cwd.filter(|c| c.is_dir()), attach: session, ..Default::default() }, window, cx)
+            make_terminal(SpawnOptions { shell, cwd: cwd.filter(|c| c.is_dir()), attach: session, name, ..Default::default() }, window, cx)
         }
         Saved::Settings => make_settings(window, cx),
         Saved::Extensions => make_extensions(window, cx),
@@ -1325,11 +1348,13 @@ fn command_rows(cx: &App) -> Vec<Row> {
     }
     rows.extend([
         Row::new(t!("New window"), IconName::AppWindow, a(Box::new(keys::NewWindow))).keys(hints::NEW_WINDOW),
+        Row::new(t!("New window as administrator"), IconName::AppWindow, a(Box::new(keys::NewAdminWindow))).keywords("admin administrator elevated runas sudo yönetici"),
         Row::new(t!("Split right"), names::SPLIT_RIGHT, a(Box::new(keys::SplitRight))).keys(hints::SPLIT_RIGHT).keywords("split pane vertical"),
         Row::new(t!("Split down"), names::SPLIT_DOWN, a(Box::new(keys::SplitDown))).keys(hints::SPLIT_DOWN).keywords("split pane horizontal"),
         Row::new(t!("Split left"), names::SPLIT_RIGHT, a(Box::new(keys::SplitLeft))).keywords("split pane"),
         Row::new(t!("Split up"), names::SPLIT_DOWN, a(Box::new(keys::SplitUp))).keywords("split pane"),
         Row::new(t!("Close tab"), names::CLOSE, a(Box::new(keys::ClosePane))).keys(hints::CLOSE).keywords("close tab"),
+        Row::new(t!("Rename tab…"), IconName::PencilLine, a(Box::new(keys::RenameTab))).keywords("rename tab name title label"),
         Row::new(t!("Close pane"), names::CLOSE, a(Box::new(keys::CloseSplit))).keywords("close pane split"),
         Row::new(t!("Focus pane on the left"), IconName::ArrowLeft, a(Box::new(keys::FocusLeft))).keys(hints::FOCUS_LEFT),
         Row::new(t!("Focus pane on the right"), IconName::ArrowRight, a(Box::new(keys::FocusRight))).keys(hints::FOCUS_RIGHT),
@@ -1447,6 +1472,13 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &keys::ToggleSidebar, window, cx| this.toggle_sidebar(window, cx)))
             .on_action(cx.listener(|this, _: &keys::FocusFileTree, window, cx| this.focus_tree(window, cx)))
             .on_action(cx.listener(|this, _: &keys::OpenSettings, window, cx| this.open_settings(window, cx)))
+            .on_action(cx.listener(|this, _: &keys::RenameTab, window, cx| this.rename_tab(window, cx)))
+            .on_action(cx.listener(|this, _: &keys::NewAdminWindow, _, cx| {
+                let cwd = this.active_terminal(cx).and_then(|t| t.read(cx).cwd());
+                if let Err(e) = crate::admin::open_elevated(cwd.as_deref()) {
+                    log::info!("no administrator window: {e}");
+                }
+            }))
             // (after this window's update ends: the restart goes into every window, this one included)
             .on_action(|_: &keys::Restart, _, cx| cx.defer(|cx| crate::handoff::restart(false, cx)))
             .on_action(|_: &keys::RestartToUpdate, _, cx| cx.defer(|cx| crate::handoff::restart(true, cx)))

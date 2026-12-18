@@ -1045,6 +1045,7 @@ fn width_key(key: &'static str) -> &'static str {
         "cursor" => "cursor-w",
         "scrollback" => "scrollback-w",
         "language" => "language-w",
+        "font-weight" => "font-weight-w",
         _ => "other-w",
     }
 }
@@ -1235,6 +1236,20 @@ impl Render for SettingsPage {
             |s| s.line_height = ((s.line_height + 0.05) * 100.).round() / 100.,
             cx,
         );
+        let weight_key = match s.font_weight_value() as u32 {
+            ..=349 => "light",
+            350..=449 => "normal",
+            450..=549 => "medium",
+            550..=649 => "semibold",
+            _ => "bold",
+        };
+        let font_weight = self.segmented(
+            "font-weight",
+            &[("light", t!("Light weight")), ("normal", t!("Normal")), ("medium", t!("Medium")), ("semibold", t!("Semibold")), ("bold", t!("Bold"))],
+            weight_key,
+            |s, v| s.font_weight = v.into(),
+            cx,
+        );
         let cursor = self.segmented(
             "cursor",
             &[("bar", t!("Bar")), ("block", t!("Block")), ("underline", t!("Underline"))],
@@ -1267,7 +1282,7 @@ impl Render for SettingsPage {
         let hidden = self.switch("hidden", s.show_hidden, |s| s.show_hidden = !s.show_hidden, cx);
         let language = self.segmented(
             "language",
-            &[("inherit", t!("Automatic")), ("en", "English"), ("tr", "Türkçe")],
+            &[("inherit", t!("Automatic")), ("en", "English"), ("tr", "Türkçe"), ("zh", "中文")],
             &s.language,
             |s, v| {
                 s.language = v.into();
@@ -1291,6 +1306,7 @@ impl Render for SettingsPage {
             r(self, t!("Font"), None, font_chips),
             r(self, t!("Font size"), Some(t!("Ctrl+= and Ctrl+- change one terminal")), font_size),
             r(self, t!("Line height"), None, line_height),
+            r(self, t!("Font weight"), Some(t!("Bold text is heavier by as much")), font_weight),
             r(self, t!("Cursor"), None, cursor),
             r(self, t!("Blinking cursor"), None, blink),
             r(self, t!("Copy on select"), None, copy_on_select),

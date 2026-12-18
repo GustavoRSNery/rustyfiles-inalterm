@@ -212,6 +212,8 @@ pub enum PaneGroupEvent {
     CloseRequested { pane: PaneId, item: ItemId },
     /// Splits, sizes or tab order changed (save the layout if you keep it).
     LayoutChanged,
+    /// A double-click on a tab (it is the active one now): the app asks for a name for it.
+    RenameRequested,
 }
 
 /// The tab being dragged (gpui's drag value).
@@ -790,7 +792,11 @@ impl PaneGroup {
 
     fn focus_active(&self, window: &mut Window, cx: &mut App) {
         if let Some(item) = self.active_item() {
-            item.focus_handle(cx).focus(window, cx);
+            let handle = item.focus_handle(cx);
+            handle.focus(window, cx);
+            // and again once the event is over: a click on a tab goes on to the window's root, which takes the focus
+            // for itself (it tracks its own), and the keys would then reach no terminal
+            window.defer(cx, move |window, cx| handle.focus(window, cx));
         }
     }
 
@@ -1450,7 +1456,12 @@ impl PaneGroup {
                     )
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| this.select_tab(id, item, window, cx)),
+                        cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                            this.select_tab(id, item, window, cx);
+                            if e.click_count == 2 {
+                                cx.emit(PaneGroupEvent::RenameRequested);
+                            }
+                        }),
                     )
                     .on_mouse_down(
                         MouseButton::Middle,

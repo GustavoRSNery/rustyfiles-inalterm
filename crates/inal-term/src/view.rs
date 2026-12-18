@@ -98,6 +98,8 @@ pub struct TerminalView {
     opts: SpawnOptions,
     shell: Option<ShellProfile>,
     title: SharedString,
+    /// A name the user gave the tab: shown in place of the program's title until cleared.
+    name: Option<SharedString>,
     cwd: Option<PathBuf>,
     font_size: Option<f32>,
 
@@ -201,6 +203,7 @@ impl TerminalView {
         let shell = opts.shell.clone().or_else(|| pick_shell(&Settings::get(cx).default_shell));
         let title: SharedString = shell.as_ref().map(|s| s.name.clone()).unwrap_or_else(|| t!("Terminal").to_string()).into();
         let cwd = opts.cwd.clone().filter(|p| p.is_dir()).or_else(home_dir);
+        let name = opts.name.clone().filter(|n| !n.trim().is_empty()).map(SharedString::from);
         let focus_handle = cx.focus_handle();
         let subs = vec![
             cx.observe_global::<Theme>(|this, cx| {
@@ -233,6 +236,7 @@ impl TerminalView {
             opts,
             shell,
             title,
+            name,
             cwd,
             font_size: None,
             engine: None,
@@ -290,8 +294,25 @@ impl TerminalView {
     // ---- public API ------------------------------------------------------------------------------------------------
 
     /// What the tab shows: the title the shell set, else the shell's name.
+    /// The tab's title: the name the user gave it, else the program's.
     pub fn title(&self) -> SharedString {
-        self.title.clone()
+        self.name.clone().unwrap_or_else(|| self.title.clone())
+    }
+
+    /// The name the user gave the tab, if any.
+    pub fn name(&self) -> Option<SharedString> {
+        self.name.clone()
+    }
+
+    /// Gives the tab a name of its own (kept whatever title the program sets); empty or `None` goes back to the
+    /// program's title.
+    pub fn set_name(&mut self, name: Option<String>, cx: &mut Context<Self>) {
+        let name = name.map(|n| n.trim().replace(['\n', '\r'], " ")).filter(|n| !n.is_empty()).map(SharedString::from);
+        if name != self.name {
+            self.name = name;
+            cx.emit(TerminalEvent::TitleChanged);
+            cx.notify();
+        }
     }
 
     /// The shell's working folder as last reported (the start folder until it reports one).
