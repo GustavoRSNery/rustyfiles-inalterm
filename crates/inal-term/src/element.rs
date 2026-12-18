@@ -139,14 +139,6 @@ impl TerminalElement {
     }
 }
 
-impl IntoElement for TerminalElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 pub(crate) struct Prepaint {
     frame: Frame,
     hitbox: Hitbox,

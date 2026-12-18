@@ -107,9 +107,13 @@ impl TabBadge {
                                 };
                                 // the track, then the arc
                                 if progress.is_some() {
-                                    window.paint_path(arc(c, r, 0.0, std::f32::consts::TAU), Hsla { a: 0.25, ..muted });
+                                    if let Some(ring) = arc(c, r, 0.0, std::f32::consts::TAU) {
+                                        window.paint_path(ring, Hsla { a: 0.25, ..muted });
+                                    }
                                 }
-                                window.paint_path(arc(c, r, start, sweep), accent);
+                                if let Some(part) = arc(c, r, start, sweep) {
+                                    window.paint_path(part, accent);
+                                }
                             },
                         )
                         .size(px(14.)),
@@ -153,7 +157,7 @@ const DONE_GREEN: Hsla = Hsla { h: 145.0 / 360.0, s: 0.55, l: 0.52, a: 1.0 };
 const PULSE: f32 = 0.6;
 
 /// A stroked arc of radius `r` around `c`, from `start` sweeping `sweep` radians (clockwise on screen).
-fn arc(c: Point<Pixels>, r: Pixels, start: f32, sweep: f32) -> Path<Pixels> {
+fn arc(c: Point<Pixels>, r: Pixels, start: f32, sweep: f32) -> Option<Path> {
     let mut b = PathBuilder::stroke(px(1.6));
     let steps = ((sweep.abs() / 0.25).ceil() as usize).max(2);
     for i in 0..=steps {
@@ -165,7 +169,7 @@ fn arc(c: Point<Pixels>, r: Pixels, start: f32, sweep: f32) -> Path<Pixels> {
             b.line_to(p);
         }
     }
-    b.build().unwrap_or_else(|_| Path::new(c))
+    b.build().ok()
 }
 
 /// An item's id within its `PaneGroup`.

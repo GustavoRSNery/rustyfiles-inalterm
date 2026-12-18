@@ -160,8 +160,12 @@ pub fn open_main_window(start: app::Start, cx: &mut App) {
         window_background: inal_ui::Theme::get(cx).look.material,
         ..base
     };
-    let result = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| app::Workspace::new(start, saved, window, cx)));
-    if let Err(e) = result {
-        log::error!("could not open a window: {e}");
-    }
+    // (gpui-kit 1.0 opens a window through a task that ends a tick later: nothing here needs the window itself, only its failure)
+    let opening = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| app::Workspace::new(start, saved, window, cx)));
+    cx.spawn(async move |_| {
+        if let Err(e) = opening.await {
+            log::error!("could not open a window: {e}");
+        }
+    })
+    .detach();
 }
