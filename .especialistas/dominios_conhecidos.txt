@@ -1,0 +1,17 @@
+# dominios que o programa ja usa (revisados em 18/12/2026)
+github.com
+githubusercontent.com
+api.github.com
+rustyfiles.com
+crates.io
+docs.rs
+rust-lang.org
+w3.org
+example.com
+example.org
+microsoft.com
+learn.microsoft.com
+zed.dev
+api.zed.dev
+localhost
+127.0.0.1
