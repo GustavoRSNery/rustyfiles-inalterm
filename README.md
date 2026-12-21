@@ -1,6 +1,8 @@
 ## Baixar o instalador (Windows)
 
-**[Baixar o Setup.exe](https://github.com/GustavoRSNery/rustyfiles/releases/download/central-v1.0.0/Setup.exe)**: instala o rustyfiles, o HyperDownload e o inalterm nas versões revisadas, com conferência sha256 e preparo da extensão do Chrome.
+<p align="center"><a href="https://github.com/GustavoRSNery/rustyfiles/releases/download/central-v1.0.0/Setup.exe"><img src="docs/baixar-windows.svg" alt="Baixar para Windows (Setup.exe)" width="340"></a></p>
+
+<p align="center">Instala o rustyfiles, o HyperDownload e o inalterm nas versÃµes revisadas, com conferÃªncia sha256 e preparo da extensÃ£o do Chrome.</p>
 
 sha256: `98c30963c12a65d077158ff8de463b8cffd4f661b339e0f53c1b9e2ca0ab84ee`
 O arquivo não tem assinatura digital; se o Windows mostrar o aviso do SmartScreen, use Mais informações > Executar assim mesmo.
