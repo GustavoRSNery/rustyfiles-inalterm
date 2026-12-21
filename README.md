@@ -1,3 +1,12 @@
+## Baixar o instalador (Windows)
+
+**[Baixar o Setup.exe](https://github.com/GustavoRSNery/rustyfiles/releases/download/central-v1.0.0/Setup.exe)**: instala o rustyfiles, o HyperDownload e o inalterm nas versões revisadas, com conferência sha256 e preparo da extensão do Chrome.
+
+sha256: `de818cdbe0adcc90fe08ebe9aa90594dc649b4b08b1a462d8b78be4297d3de30`
+O arquivo não tem assinatura digital; se o Windows mostrar o aviso do SmartScreen, use Mais informações > Executar assim mesmo.
+
+---
+
 <img alt="inalterm: a terminal for Windows that keeps up with your agents. Written in Rust. Drawn over an inalterm window with HyperGlass behind it" src="docs/readme/cover.png" width="100%">
 
 <p align="center">
