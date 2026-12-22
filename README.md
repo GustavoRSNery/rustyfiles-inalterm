@@ -260,7 +260,7 @@ Windows 10 itself left mainstream support in October 2025 (only the Extended Sec
 
 - **Looks.** Windows 10 has no Mica and no rounded window corners, so the window border is drawn by the program and icons use Segoe MDL2 instead of Fluent. This is deliberate in the code (`rf-win/osver.rs`), not a defect.
 - **Shell integration.** The context menu, the Dock, the desktop, hiding the taskbar, notifications and the Open/Save dialog depend on parts of Explorer that differ between Windows 10 and 11. The code has branches for Windows 10, but these experimental features were not part of the hand test.
-- **SmartScreen.** The `Setup.exe` files of this fork's installer and of the upstream releases are not code-signed. Windows 10 shows "Windows protected your PC": click **More info**, then **Run anyway**. Check the SHA-256 printed next to the download link first.
+- **SmartScreen.** The `Setup.exe` of this fork's installer is not code-signed. Windows 10 shows "Windows protected your PC": click **More info**, then **Run anyway**. Check the SHA-256 printed next to the download link first.
 
 ### How it was checked
 
