@@ -202,7 +202,9 @@ impl SettingsPage {
         let container = self.scroll.bounds();
         let off = f32::from(self.scroll.offset().y);
         let max = f32::from(self.scroll.max_offset().y);
-        let target = (off - f32::from(item.top() - container.top())).clamp(-max, 0.);
+        // `bounds_for_item` is the layout position: it does not include the scroll offset, so the offset is not added here
+        // (adding it threw every click after the first one to the end of the page, onto "Language").
+        let target = (-f32::from(item.top() - container.top())).clamp(-max, 0.);
         if Theme::get(cx).animate() {
             let now = self.clock.now();
             let mut m = Motion::at(springs::SMOOTH, off);
@@ -223,8 +225,10 @@ impl SettingsPage {
         if max > 1. && f32::from(self.scroll.offset().y) <= -max + 2. {
             return count - 1;
         }
+        // layout positions plus the scroll offset give where each section is in the view
         let top = self.scroll.bounds().top() + px(80.);
-        (0..count).rev().find(|&i| self.scroll.bounds_for_item(i).is_some_and(|b| b.top() <= top)).unwrap_or(0)
+        let off = self.scroll.offset().y;
+        (0..count).rev().find(|&i| self.scroll.bounds_for_item(i).is_some_and(|b| b.top() + off <= top)).unwrap_or(0)
     }
 
     // ---- sliders ---------------------------------------------------------------------------------------------------
@@ -1347,6 +1351,13 @@ impl Render for SettingsPage {
             section(3, vec![], language_rows),
         ];
 
+        // Room under the last section so that every section can scroll up to the top of the view. Without it, when the
+        // sections below "Look" are short, clicking Terminal or File tree only scrolled to the end of the page, which the
+        // nav marks as the last section (Language). Sizes are those of the previous frame (zero on the first one).
+        let view_h = f32::from(self.scroll.bounds().size.height);
+        let last_h = self.scroll.bounds_for_item(sections.len() - 1).map_or(0., |b| f32::from(b.size.height));
+        let tail = (view_h - last_h).max(64.);
+
         // ---- the nav rail ----
         let active = self.current_section(sections.len());
         let marker = self.motion("nav", active as f32 * 32., animate);
@@ -1455,7 +1466,7 @@ impl Render for SettingsPage {
                         cx.notify();
                     }))
                     .children(sections)
-                    .child(div().h(px(64.))),
+                    .child(div().h(px(tail))),
             )
     }
 }

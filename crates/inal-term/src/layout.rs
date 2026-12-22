@@ -7,6 +7,7 @@ use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::Term;
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::color::Colors;
+use alacritty_terminal::vte::ansi::{Color, NamedColor};
 use gpui_kit::Hsla;
 use inal_ui::TerminalColors;
 
@@ -87,6 +88,11 @@ pub fn cell_style(cell: &Cell, overrides: &Colors, theme: &TerminalColors) -> (C
         let new_fg = bg.unwrap_or(theme.background);
         bg = Some(fg);
         fg = new_fg;
+    } else if matches!(cell.c, ' ' | '\0') && matches!(cell.bg, Color::Named(NamedColor::Black) | Color::Indexed(0)) {
+        // Windows PowerShell (PSReadLine) paints the blanks it writes and erases with an explicit black background
+        // (SGR 40) instead of the default one. On a light terminal that left dark blocks behind typed and deleted
+        // characters. A blank on plain ANSI black is drawn as the default background; text keeps its own.
+        bg = None;
     }
     let underline = if flags.contains(Flags::DOUBLE_UNDERLINE) {
         Underline::Double
@@ -282,6 +288,18 @@ mod tests {
         assert_eq!(l.shapes.len(), 4);
         assert_eq!(l.runs.len(), 1);
         assert_eq!((l.runs[0].col, l.runs[0].text.as_str()), (5, "ok"));
+    }
+
+    #[test]
+    fn blanks_on_ansi_black_use_the_default_background_but_text_keeps_it() {
+        // PSReadLine: blanks written on SGR 40, text on SGR 40, then blanks on another background
+        let t = term(20, 1, b"\x1b[40m   x\x1b[44m  ");
+        let (l, theme) = lay(&t, 1);
+        assert_eq!(l.bgs.len(), 2);
+        assert_eq!((l.bgs[0].col, l.bgs[0].cells), (3, 1));
+        assert_eq!(l.bgs[0].color, theme.ansi[0]);
+        assert_eq!((l.bgs[1].col, l.bgs[1].cells), (4, 2));
+        assert_eq!(l.bgs[1].color, theme.ansi[4]);
     }
 
     #[test]
