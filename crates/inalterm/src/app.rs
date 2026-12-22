@@ -1160,7 +1160,7 @@ impl Workspace {
                     .child(dot())
                     .child(backdrop)
                     .child(dot())
-                    .child(concat!("v", env!("CARGO_PKG_VERSION"))),
+                    .child(div().flex_none().whitespace_nowrap().child(concat!("v", env!("CARGO_PKG_VERSION")))),
             )
             .into_any_element()
     }
