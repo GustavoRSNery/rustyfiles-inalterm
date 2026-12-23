@@ -59,14 +59,15 @@ mod imp {
 
 pub use imp::{accent_palette, build_number};
 
-/// Mica, and the transparent window HyperGlass needs, from Windows 11 22H2 (build 22621): the GPUI fork ignores the
-/// request below that and a translucent window would show black.
+/// Mica, from Windows 11 22H2 (build 22621): the GPUI fork ignores the request below that and a window asking for it
+/// would show black. (HyperGlass is drawn by the program and does not wait for this.)
 pub fn mica_build(build: &str) -> bool {
     build.trim().parse::<u32>().is_ok_and(|b| b >= 22621)
 }
 
+/// `INALTERM_NO_MICA=1` answers "no" on any Windows, to look at the Windows 10 behaviour on a newer PC.
 pub fn mica_supported() -> bool {
-    build_number().is_some_and(|b| mica_build(&b))
+    std::env::var_os("INALTERM_NO_MICA").is_none() && build_number().is_some_and(|b| mica_build(&b))
 }
 
 #[cfg(test)]

@@ -14,7 +14,7 @@ pub struct Sources {
     pub rf: RfLook,
     pub theme: ThemeColors,
     pub windows_accent: Option<AccentShades>,
-    /// Mica (and HyperGlass) need Windows 11 22H2. On older systems a see-through window shows black.
+    /// Mica needs Windows 11 22H2. On older systems a window asking for it shows black; HyperGlass does not depend on it.
     pub mica_supported: bool,
 }
 
@@ -91,7 +91,10 @@ pub fn resolve(s: &Sources, o: &Overrides, system_dark: bool) -> Look {
     Look {
         palette: p,
         material,
-        glass: !opaque && backdrop == Backdrop::Glass,
+        // HyperGlass does not need Windows' materials: it draws its own glass (Desktop Duplication on Windows 10, as in
+        // rustyfiles' main window, its issue 78). Where Mica is missing the window stays opaque until the glass runs and
+        // goes back to opaque if it gives up.
+        glass: backdrop == Backdrop::Glass,
         animations,
     }
 }
@@ -135,12 +138,16 @@ mod tests {
     }
 
     #[test]
-    fn no_mica_means_opaque_window_and_no_glass() {
+    fn no_mica_means_opaque_window_but_hyperglass_still_runs() {
         let s = Sources { rf: RfLook { backdrop: Backdrop::Glass, ..Default::default() }, ..Default::default() };
         let l = r(&s, false);
         assert_eq!(l.material, WindowBackgroundAppearance::Opaque);
         assert_eq!(l.palette.window_bg.a, 1.0);
-        assert!(!l.glass);
+        assert!(l.glass, "Windows 10 has no Mica, but the glass is drawn by the program");
+        let s = Sources { rf: RfLook { backdrop: Backdrop::Mica, ..Default::default() }, ..Default::default() };
+        assert!(!r(&s, false).glass);
+        let s = Sources { rf: RfLook { backdrop: Backdrop::Solid, ..Default::default() }, ..Default::default() };
+        assert!(!r(&s, false).glass);
     }
 
     #[test]
