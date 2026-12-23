@@ -234,11 +234,13 @@ The badge above says Windows 11. inalterm was installed (through rustyfiles) and
 
 **Requires the Microsoft Visual C++ 2015-2022 Redistributable (x64) installed in Windows.** A copy of `vcruntime140.dll` next to `inalterm.exe` is not enough. Without the package the program does not start ("VCRUNTIME140.dll was not found").
 
-Three things behaved differently on Windows 10 and are fixed in the `correcoes-win10` branch of this fork (release 0.1.7-rf.3):
+Four things behaved differently on Windows 10 and are fixed in the `correcoes-win10` branch of this fork (release 0.1.7-rf.4):
 
 - **Settings.** Clicking a section in the left list always jumped to the last one (Language). The scroll offset was counted twice in the jump and in the highlighted entry.
 - **Black blocks in Windows PowerShell.** PSReadLine writes everything it draws, text and blanks, on an explicit ANSI black background (SGR 40). On a light theme that left dark blocks behind typed and deleted characters. Plain ANSI black is now drawn as the theme's own background (light text that would disappear on it uses the theme's text colour).
 - **WSL tab.** Without any WSL distribution installed, the "WSL" profile only printed `wsl.exe`'s help and exited; it is not offered when no distribution is found.
+
+- **HyperGlass.** inalterm switched HyperGlass off on every Windows older than 11 22H2 (build 22621), on the ground that a see-through window would show black there. HyperGlass does not use Windows' Mica: the engine draws the glass itself, and rustyfiles' own main window already runs it on Windows 10 (Desktop Duplication, its issue 78). In this fork the glass is allowed on Windows 10: the window stays opaque until the glass is running and goes back to opaque if it gives up. **This change was checked in the code and with the unit tests, but not yet on a real Windows 10 screen.** `INALTERM_NO_MICA=1` makes any Windows behave as one without Mica, to try it.
 
 The status bar also showed `v0.1.7` for `0.1.7-rf.x` because the text was clipped; it now shows the whole version.
 
