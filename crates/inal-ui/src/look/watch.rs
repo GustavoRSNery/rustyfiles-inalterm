@@ -128,7 +128,9 @@ impl Reader {
         let windows_accent = sys::accent_palette().and_then(|raw| parse_palette(&raw));
         let own_path = crate::paths::settings_file();
         let settings = pick(&base_settings, self.own.get(Some(&own_path), Settings::parse));
-        Update { sources: Sources { rf, theme, windows_accent, mica_supported: self.mica }, settings }
+        // read on every round (2 s): connecting a viewer later turns the glass off, and leaving brings it back
+        let remote_viewer = sys::remote_viewer();
+        Update { sources: Sources { rf, theme, windows_accent, mica_supported: self.mica, remote_viewer }, settings }
     }
 }
 

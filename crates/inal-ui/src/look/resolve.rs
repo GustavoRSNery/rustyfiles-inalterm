@@ -16,6 +16,9 @@ pub struct Sources {
     pub windows_accent: Option<AccentShades>,
     /// Mica needs Windows 11 22H2. On older systems a window asking for it shows black; HyperGlass does not depend on it.
     pub mica_supported: bool,
+    /// A remote screen viewer (Chrome Remote Desktop, Remote Desktop) is watching this session. It does not receive a window
+    /// drawn by HyperGlass (the person sees an empty screen), so there the glass is the plain Solid look.
+    pub remote_viewer: bool,
 }
 
 /// inalterm's own choices; `None` follows rustyfiles.
@@ -51,7 +54,9 @@ impl Look {
 /// `system_dark`: Windows is in dark mode (used when the theme is left to the system).
 pub fn resolve(s: &Sources, o: &Overrides, system_dark: bool) -> Look {
     let theme = o.theme.unwrap_or(s.rf.theme);
-    let backdrop = o.backdrop.unwrap_or(s.rf.backdrop);
+    let chosen = o.backdrop.unwrap_or(s.rf.backdrop);
+    // the choice itself stays as it is: the glass comes back when the viewer leaves
+    let backdrop = if s.remote_viewer && chosen == Backdrop::Glass { Backdrop::Solid } else { chosen };
     let animations = o.animations.unwrap_or(s.rf.animations);
     let own = s.rf.accent.map(from_color);
     let accent = own.as_ref().or(s.windows_accent.as_ref());
@@ -117,6 +122,21 @@ mod tests {
         let s = with(RfLook::default());
         assert!(r(&s, true).palette.dark);
         assert!(!r(&s, false).palette.dark);
+    }
+
+    #[test]
+    fn a_remote_viewer_turns_the_glass_into_the_plain_look_and_nothing_else() {
+        let glass = RfLook { backdrop: Backdrop::Glass, ..Default::default() };
+        let seen = Sources { rf: glass.clone(), mica_supported: true, remote_viewer: true, ..Default::default() };
+        let l = r(&seen, false);
+        assert!(!l.glass);
+        assert_eq!(l.material, WindowBackgroundAppearance::Opaque);
+        assert_eq!(l.palette.window_bg.a, 1.0);
+        // without the viewer the same choice is the glass again
+        assert!(r(&Sources { remote_viewer: false, ..seen.clone() }, false).glass);
+        // Mica is an ordinary window material that the viewers show: it stays
+        let mica = Sources { rf: RfLook { backdrop: Backdrop::Mica, ..Default::default() }, ..seen };
+        assert_eq!(r(&mica, false).material, WindowBackgroundAppearance::MicaBackdrop);
     }
 
     #[test]
