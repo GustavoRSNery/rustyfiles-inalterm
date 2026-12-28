@@ -44,6 +44,53 @@ mod imp {
             raw.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).take_while(|&c| c != 0).collect();
         Some(String::from_utf16_lossy(&wide))
     }
+
+    /// A Remote Desktop (RDP) session: Windows itself says so.
+    fn session_is_remote() -> bool {
+        use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_REMOTESESSION};
+        // SAFETY: a plain query.
+        unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 }
+    }
+
+    /// A viewer's capture program running in the same Windows session as this program.
+    fn viewer_process_in_my_session() -> bool {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+        };
+        use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+        let mut mine = 0u32;
+        // SAFETY: plain queries; the snapshot handle is closed before returning.
+        unsafe {
+            if ProcessIdToSessionId(std::process::id(), &mut mine).is_err() {
+                return false;
+            }
+            let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return false };
+            let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+            let mut found = false;
+            if Process32FirstW(snap, &mut e).is_ok() {
+                loop {
+                    let len = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
+                    if super::is_viewer_process(&String::from_utf16_lossy(&e.szExeFile[..len])) {
+                        let mut theirs = u32::MAX;
+                        if ProcessIdToSessionId(e.th32ProcessID, &mut theirs).is_ok() && theirs == mine {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if Process32NextW(snap, &mut e).is_err() {
+                        break;
+                    }
+                }
+            }
+            let _ = CloseHandle(snap);
+            found
+        }
+    }
+
+    pub fn remote_session() -> bool {
+        session_is_remote() || viewer_process_in_my_session()
+    }
 }
 
 #[cfg(not(windows))]
@@ -55,9 +102,31 @@ mod imp {
     pub fn build_number() -> Option<String> {
         None
     }
+
+    pub fn remote_session() -> bool {
+        false
+    }
 }
 
 pub use imp::{accent_palette, build_number};
+
+/// The programs that take the picture of the user's desktop for a remote viewer, lowercase and without ".exe". Chrome Remote
+/// Desktop runs `remoting_desktop` inside the signed-in session (its `remoting_host` and the others stay in session 0).
+const VIEWER_PROCESSES: &[&str] = &["remoting_desktop"];
+
+/// Whether an executable name (`remoting_desktop.exe`, any case) is one of the viewers' capture programs. Pure.
+pub fn is_viewer_process(exe: &str) -> bool {
+    let lower = exe.trim().to_ascii_lowercase();
+    let name = lower.strip_suffix(".exe").unwrap_or(&lower);
+    VIEWER_PROCESSES.contains(&name)
+}
+
+/// Whether a remote screen viewer (Chrome Remote Desktop, Remote Desktop) is watching this session. HyperGlass is drawn by the
+/// graphics card over a copy of the screen, and such a viewer never receives that window: the person sees an empty screen while the
+/// program runs. `INALTERM_FORCE_GLASS=1` says "no viewer" on any PC, for a viewer that does show the glass.
+pub fn remote_viewer() -> bool {
+    std::env::var_os("INALTERM_FORCE_GLASS").is_none() && imp::remote_session()
+}
 
 /// Mica, from Windows 11 22H2 (build 22621): the GPUI fork ignores the request below that and a window asking for it
 /// would show black. (HyperGlass is drawn by the program and does not wait for this.)
@@ -80,5 +149,37 @@ mod tests {
         assert!(mica_build("22621"));
         assert!(mica_build(" 26100 "));
         assert!(!mica_build("garbage"));
+    }
+
+    /// The real Windows path: a program of ours called `remoting_desktop.exe` runs in this session, and the scan finds it.
+    #[cfg(windows)]
+    #[test]
+    fn a_running_capture_program_in_this_session_is_found() {
+        let dir = std::env::temp_dir().join(format!("inalterm-viewer-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("remoting_desktop.exe");
+        let ping = std::path::Path::new(&std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join(r"System32\PING.EXE");
+        std::fs::copy(&ping, &fake).unwrap();
+        let mut child = std::process::Command::new(&fake)
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let seen = imp::remote_session();
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(seen, "the scan did not find the running remoting_desktop.exe");
+    }
+
+    #[test]
+    fn only_the_capture_program_in_the_users_session_is_a_viewer() {
+        for yes in ["remoting_desktop.exe", "REMOTING_DESKTOP.EXE", " remoting_desktop.exe ", "remoting_desktop"] {
+            assert!(is_viewer_process(yes), "{yes}");
+        }
+        for no in ["remoting_host.exe", "remoting_network.exe", "remoting_crashpad_handler.exe", "explorer.exe", ""] {
+            assert!(!is_viewer_process(no), "{no}");
+        }
     }
 }
