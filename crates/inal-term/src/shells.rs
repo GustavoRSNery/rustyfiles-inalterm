@@ -84,7 +84,11 @@ fn detect(wsl_distributions: bool) -> Vec<ShellProfile> {
     if wsl.is_file() {
         let distros = if wsl_distributions { wsl_distros() } else { Vec::new() };
         if distros.is_empty() {
-            out.push(ShellProfile::new("wsl", "WSL", wsl, &[], "linux"));
+            // Asked and none came back (WSL not installed, or no distribution): a plain "WSL" terminal would only print
+            // wsl.exe's help and exit, so it is not offered. Without asking (the fast path), keep the generic profile.
+            if !wsl_distributions {
+                out.push(ShellProfile::new("wsl", "WSL", wsl, &[], "linux"));
+            }
         } else {
             for d in distros {
                 let mut p = ShellProfile::new(&format!("wsl:{d}"), &d, wsl.clone(), &["-d"], "linux");
