@@ -4,7 +4,7 @@
 
 <p align="center">Instala o rustyfiles, o HyperDownload e o inalterm nas versões revisadas, com conferência sha256 e preparo da extensão do Chrome.</p>
 
-sha256: `ea397ba5dd7d68206ef3e2c57112a97d50de4ac7f9e09ef5d46a9c7d53a5e1b5`
+sha256: `d55a8504a1b67a341ee4383ab65eb95bc6bcec2063cff19f3871a48ef30f2d40`
 O arquivo não tem assinatura digital; se o Windows mostrar o aviso do SmartScreen, use Mais informações > Executar assim mesmo.
 
 ---
