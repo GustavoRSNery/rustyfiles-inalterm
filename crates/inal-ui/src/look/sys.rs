@@ -125,7 +125,17 @@ pub fn is_viewer_process(exe: &str) -> bool {
 /// graphics card over a copy of the screen, and such a viewer never receives that window: the person sees an empty screen while the
 /// program runs. `INALTERM_FORCE_GLASS=1` says "no viewer" on any PC, for a viewer that does show the glass.
 pub fn remote_viewer() -> bool {
-    std::env::var_os("INALTERM_FORCE_GLASS").is_none() && imp::remote_session()
+    std::env::var_os("INALTERM_FORCE_GLASS").is_none() && glass_hidden_from_viewers(build_number().as_deref()) && imp::remote_session()
+}
+
+/// The first Windows 11 build whose glass leaves its windows in the capture (24H2): its engine puts them in the capture session's own
+/// exclusion list, and a viewer shows the glass as it is (seen on a Windows 11 24H2 PC through Chrome Remote Desktop).
+const SESSION_CAPTURE_BUILD: u32 = 26100;
+
+/// Whether a viewer of this Windows cannot see the glass: Windows 10 and Windows 11 before 24H2 hide the windows from every capture
+/// (`WDA_EXCLUDEFROMCAPTURE`). A build that cannot be read counts as "cannot". Pure.
+pub fn glass_hidden_from_viewers(build: Option<&str>) -> bool {
+    build.and_then(|b| b.trim().parse::<u32>().ok()).is_none_or(|b| b < SESSION_CAPTURE_BUILD)
 }
 
 /// Mica, from Windows 11 22H2 (build 22621): the GPUI fork ignores the request below that and a window asking for it
@@ -149,6 +159,16 @@ mod tests {
         assert!(mica_build("22621"));
         assert!(mica_build(" 26100 "));
         assert!(!mica_build("garbage"));
+    }
+
+    #[test]
+    fn only_windows_that_hide_the_glass_from_a_viewer_need_the_plain_look() {
+        assert!(glass_hidden_from_viewers(Some("19045")), "Windows 10");
+        assert!(glass_hidden_from_viewers(Some("22631")), "Windows 11 23H2");
+        assert!(glass_hidden_from_viewers(None), "unreadable build");
+        assert!(glass_hidden_from_viewers(Some("garbage")));
+        assert!(!glass_hidden_from_viewers(Some("26100")), "Windows 11 24H2 keeps the glass in the capture");
+        assert!(!glass_hidden_from_viewers(Some(" 26300 ")));
     }
 
     /// The real Windows path: a program of ours called `remoting_desktop.exe` runs in this session, and the scan finds it.
